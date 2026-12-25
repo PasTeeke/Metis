@@ -118,6 +118,7 @@ class Masque(unittest.TestCase):
         self.assertIsNone(m.reecrire(paquet(2, bytes.fromhex('02040578'), b'\x0a\0\0\x02', b'\x0a\0\0\x01', (5000, 21))))
         p = m.reecrire(paquet(0x52, self.LINUX))
         self.sommes(p)
+        self.assertEqual(m.reecrire(paquet(0x52, self.LINUX))[40:], p[40:])       # réponse renvoyée : identique
         self.assertEqual(p[40:].hex(), '02040578' '01030300' '0101' '080a0000000100000002')
         self.assertEqual((p[33], p[34:36], p[8]), (0x12, b'\xff\xff', 64))        # sans ECN
         self.assertEqual(p[24:32], paquet(0x52)[24:32])                           # numéros de séquence intacts

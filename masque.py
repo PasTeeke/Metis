@@ -76,7 +76,7 @@ class Masque:
             if drapeaux & 0x12 == 0x12:
                 mss = 1460
                 if self.p['mss_du_client']:
-                    mss = min(mss, self.mss.pop(bytes(ip[16:20] + corps[2:4]), mss))
+                    mss = min(mss, self.mss.get(bytes(ip[16:20] + corps[2:4]), mss))
                 nouvelles = self.options(options, mss)
                 if not self.p['ecn']:
                     corps[13] &= ~0x40

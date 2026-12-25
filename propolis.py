@@ -29,10 +29,9 @@ PROFILS = {
     'interne': {'niveau': 'contact', 'titre': 'Console de sauvegarde', 'accueil': "Serveur de sauvegarde. Acces reserve a l'equipe infrastructure."},
     'externe': {'niveau': 'ia', 'titre': 'Extranet partenaires', 'accueil': "Extranet partenaires. Acces reserve a l'equipe d'exploitation."},
 }
-WEB = ('web', 'https', 'ia')
+WEB = ('web', 'https', 'ia', 'winrm')
 # nom chez nous -> nom chez OpenCanary
-CANARY = {s: s for s in ('ftp', 'mysql', 'mssql', 'rdp', 'vnc', 'redis', 'mongodb', 'git')} | {
-    'proxy': 'httpproxy', 'winrm': 'tcpbanner_1'}
+CANARY = {s: s for s in ('ftp', 'mysql', 'mssql', 'vnc', 'redis', 'mongodb', 'git')} | {'proxy': 'httpproxy'}
 MOTS = 'ambre lynx onyx tilleul cobalt saule quartz merle basalte sorbier'.split()
 SILENCE = 1800      # secondes sans activité avant de clore un dossier
 MAX_EVTS = 2000     # par dossier
@@ -223,7 +222,7 @@ logfile = {j}/cowrie/cowrie.json
                        'when': 'midnight', 'backupCount': 30}}}}}
     for s, nom in CANARY.items():
         oc[f'{nom}.enabled'], oc[f'{nom}.port'] = bool(ports[s] and s not in conf['appareils']), ports[s] or PORTS[s]
-    oc |= {'tcpbanner.enabled': bool(ports['winrm']), 'tcpbanner.maxnum': 1, 'httpproxy.skin': 'squid'}
+    oc['httpproxy.skin'] = 'squid'
     cle, cert = b / 'leurres' / 'https.key', b / 'leurres' / 'https.pem'
     if ports['https'] and not cert.exists():
         certificat(hote, cle, cert)
@@ -276,7 +275,7 @@ def serveur_web(conf, service='web'):
         pages = {'/': ('text/plain', 'Ollama is running'), '/api/version': ('application/json', '{"version":"0.5.7"}'),
                  '/api/tags': ('application/json', json.dumps({'models': [modele]})),
                  '/v1/models': ('application/json', json.dumps({'object': 'list', 'data': [{'id': 'llama3.1:8b', 'object': 'model', 'owned_by': 'library'}]}))}
-    machine = MACHINES[conf['machine']] if service != 'ia' else {'serveur': 'uvicorn'}
+    machine = MACHINES[conf['machine']] if service in ('web', 'https') else {'serveur': 'uvicorn' if service == 'ia' else 'Microsoft-HTTPAPI/2.0'}
     contexte = None
     if service == 'https':
         contexte = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
@@ -337,7 +336,20 @@ def serveur_web(conf, service='web'):
             log.info(json.dumps({'t': time.time(), 'service': service, 'ip': self.client_address[0], 'methode': self.command, 'chemin': self.path[:2000],
                                  'entetes': {k[:100]: v[:500] for k, v in list(self.headers.items())[:40]}, 'corps': corps[:4000]}))
             chemin = self.path.split('?')[0]
-            if machine.get('basic'):
+            if service == 'winrm':
+                corps = '' if chemin.lower() == '/wsman' else '<HTML><HEAD><TITLE>Not Found</TITLE></HEAD><BODY><h2>Not Found</h2><hr><p>HTTP Error 404. The requested resource is not found.</p></BODY></HTML>'
+                self.send_response_only(404 if corps else 401)
+                if corps:
+                    self.send_header('Content-Type', 'text/html; charset=us-ascii')
+                self.send_header('Server', machine['serveur'])
+                for x in () if corps else ('Negotiate', 'Basic realm="WSMAN"'):
+                    self.send_header('WWW-Authenticate', x)
+                self.send_header('Date', self.date_time_string())
+                self.send_header('Content-Length', str(len(corps)))
+                self.end_headers()
+                if self.command != 'HEAD':
+                    self.wfile.write(corps.encode())
+            elif machine.get('basic'):
                 self.send_response(401)
                 self.send_header('Content-Length', '0')
                 self.send_header('WWW-Authenticate', f'Basic realm="{machine["basic"]}"')

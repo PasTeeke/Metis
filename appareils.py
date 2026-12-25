@@ -315,6 +315,26 @@ class Rpc(Base):
         self.request.sendall(b'\x05\0\x0d\x03\x10\0\0\0\x18\0\0\0' + appel + b'\x04\0\x01\x05\0\0\0\0')
 
 
+class Rdp(Base):
+    """Bureau à distance : accepte la négociation comme un vrai Windows, note le nom annoncé, coupe au chiffrement."""
+    def parler(self):
+        for _ in range(3):
+            entete = exact(self, 4)
+            taille = struct.unpack('>H', entete[2:])[0]
+            if entete[0] != 3 or not 11 <= taille <= 4096:
+                return self.noter('client', 'demande de session chiffrée' if entete[0] == 0x16 else entete.hex())
+            corps = exact(self, taille - 4)
+            if corps[1] != 0xE0:
+                return self.noter('client', corps.hex()[:400])
+            nom = re.search(rb'mstshash=([^\r\n]{1,100})', corps)
+            self.noter('login' if nom else 'client', f"{nom[1].decode('utf-8', 'replace')} / RDP" if nom else 'demande de session')
+            suite = b''
+            if corps[-8:-4] == b'\1\0\x08\0':              # le client propose des chiffrements : TLS (1), NLA (2)
+                choix = corps[-4] & 2 or corps[-4] & 1
+                suite = b'\x02\x1f\x08\0' + bytes((choix, 0, 0, 0)) if choix else b'\x03\0\x08\0\x05\0\0\0'
+            self.request.sendall(struct.pack('>BBHB', 3, 0, 11 + len(suite), 6 + len(suite)) + b'\xd0\0\0\x12\x34\0' + suite)
+
+
 # --- Automates --------------------------------------------------------------
 
 class S7(Base):
@@ -467,7 +487,7 @@ class Ipcam(Base):
         self.request.sendall(b'\0\0\0\x10\0\0\0\x1e\0\0\0\x1e\0\0\0\0')
 
 
-SERVICES = {'smtp': Smtp, 'soumission': Smtp, 'pop': Pop, 'imap': Imap, 'ldap': Ldap, 'catalogue': Ldap, 'kerberos': Kerberos, 'rpc': Rpc,
+SERVICES = {'smtp': Smtp, 'soumission': Smtp, 'pop': Pop, 'imap': Imap, 'ldap': Ldap, 'catalogue': Ldap, 'kerberos': Kerberos, 'rpc': Rpc, 'rdp': Rdp,
             's7': S7, 'modbus': Modbus, 'vmware': Vmware, 'jetdirect': JetDirect, 'lpd': Lpd, 'rtsp': Rtsp, 'ipcam': Ipcam,
             'annuaire': as400.Annuaire, 'ddm': as400.Muet, 'central': as400.Muet, 'base': as400.Muet, 'commande': as400.Muet, 'connexion': as400.Muet}
 

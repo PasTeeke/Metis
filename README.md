@@ -4,7 +4,7 @@ Un honeypot qui attire l'intrus, dit si c'est un **humain, un script ou une IA**
 
 ## Ce qu'il fait
 
-- **15 leurres** : SSH, Telnet (Cowrie), FTP, MySQL, MSSQL, RDP, VNC, Redis, MongoDB, Git, proxy, WinRM (OpenCanary),
+- **15 leurres** : SSH, Telnet (Cowrie), FTP, MySQL, MSSQL, RDP, VNC, Redis, MongoDB, Git, proxy (OpenCanary), WinRM,
   faux partage Windows, fausse console web en HTTP et HTTPS, faux serveur d'IA (Ollama).
 - **15 machines au choix** : Linux, Windows, contrôleur AD, AS400, mainframe, ESXi, routeur, automate... y compris pour `nmap`.
 - **Labyrinthe à IA** : l'IA repérée tombe dans de faux dossiers sans fin. Le rapport dit combien de temps elle y perd.
@@ -134,7 +134,7 @@ sudo systemctl start propolis-test
 - Une visite = une adresse IP. Plusieurs attaquants derrière la même adresse sont mélangés.
 - Un attaquant qui ne touche aucun leurre n'est pas vu.
 - Cowrie est connu : un expert peut le reconnaître.
-- WinRM voit la connexion, rien de plus.
+- WinRM et RDP voient la connexion et le nom annoncé, rien de plus.
 - L'AS400 refuse toute connexion. Ses serveurs hôtes (446, 8470 à 8476) notent la demande et raccrochent : un vrai
   client IBM verra la différence. 
 - Aucune machine n'a été comparée à une vraie, délais de réponse compris. Les bannières viennent des signatures de `nmap`.

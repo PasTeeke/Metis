@@ -213,6 +213,12 @@ class Appareils(unittest.TestCase):
         self.assertIn(bytes.fromhex('a603020106'), f.read(struct.unpack('>I', f.read(4))[0]))        # compte inconnu
         self.assertIn(('kerberos', 'login', 'jdupont@CORP.LOCAL / Kerberos'), self.vus)
 
+    def test_rdp(self):
+        c, f = self.ouvrir('windows', 'rdp')
+        c.sendall(b'\x03\0\0*%\xe0\0\0\0\0\0Cookie: mstshash=nmap\r\n\x01\0\x08\0\x03\0\0\0')     # sonde de nmap
+        self.assertEqual(f.read(19), b'\x03\0\0\x13\x0e\xd0\0\0\x124\0\x02\x1f\x08\0\x02\0\0\0')
+        self.assertIn(('rdp', 'login', 'nmap / RDP'), self.vus)
+
     def test_s7(self):
         c, f = self.ouvrir('automate', 's7')
         lire = lambda: f.read(struct.unpack('>H', f.read(4)[2:])[0] - 4)

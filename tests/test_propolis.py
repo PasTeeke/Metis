@@ -1,7 +1,7 @@
 """python3 -m unittest discover tests"""
 import ssl
 import subprocess
-import json, os, socket, struct, sys, tempfile, threading, time, unittest, urllib.error, urllib.request
+import contextlib, json, os, socket, struct, sys, tempfile, threading, time, unittest, urllib.error, urllib.request
 from pathlib import Path
 from unittest import mock
 sys.path.insert(0, str(Path(__file__).parent.parent))
@@ -262,7 +262,7 @@ class Appareils(unittest.TestCase):
                     if service in appareils.SERVICES or service in m.get('propres', ()):
                         adresse = self.ouvrir(machine, service)[0].getpeername()
                         for brut in (b'\0' * 40, b'\x30\x05\x02\x01\x01\x60\x00', b'\x03\0\0\x0b\x02\xf0\x80\x32\1\0\0', b'\xff' * 9, b'A /\r\n\r\n' * 5):
-                            with socket.create_connection(adresse, 5) as c:
+                            with contextlib.suppress(OSError), socket.create_connection(adresse, 5) as c:      # le leurre peut raccrocher le premier
                                 c.sendall(brut)
                                 c.shutdown(socket.SHUT_WR)
             time.sleep(1)

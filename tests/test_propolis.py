@@ -137,24 +137,6 @@ class Chaine(unittest.TestCase):
         v.tour(time.time() + 1000)
         self.assertEqual(len(self.envois), 2)
 
-    def test_miette_dit_d_ou_vient_la_fuite(self):
-        (self.b / 'leurres/cowrie/etc').mkdir(parents=True)
-        (self.b / 'leurres/pieges.json').write_text(json.dumps(PIEGE | {'compte': 'sauvegarde'}))
-        self.conf['niveau'] = 'ia'
-        P.semer(self.conf, ['PC-COMPTA', 'SRV-RH'], '10.1.1.1', self.b / 'sortie')
-        m = P.miettes(self.conf)
-        self.assertNotEqual(m['PC-COMPTA']['compte'], m['SRV-RH']['compte'])
-        self.assertIn(m['SRV-RH']['mdp'], (self.b / 'sortie/SRV-RH.txt').read_text())
-        self.assertIn(m['SRV-RH']['mdp'], (self.b / 'leurres/cowrie/etc/userdb.txt').read_text())
-        self.requete('192.0.2.1', corps='user=' + m['SRV-RH']['compte'])
-        P.Veille(self.conf).tour()
-        self.assertEqual(len(self.envois), 1)
-        self.assertIn('SRV-RH', self.envois[0][1])
-        self.assertNotIn('PC-COMPTA', self.envois[0][1])
-        P.semer(self.conf, ['SRV-RH'], '10.1.1.1', self.b / 'sortie')     # relancer garde les mêmes
-        self.assertEqual(P.miettes(self.conf), m)
-        self.assertRaises(ValueError, P.semer, self.conf, ['../x'], 'h', self.b / 'sortie')
-
     def test_page(self):
         self.requete('192.0.2.1', corps='artex <script>alert(1)</script>')
         v = P.Veille(self.conf)

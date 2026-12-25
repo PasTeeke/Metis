@@ -21,12 +21,6 @@ curl -sk --interface 127.0.0.9 https://127.0.0.1/.env | grep -q SSH_PASSWORD
 curl -s --interface 127.0.0.9 http://127.0.0.1:11434/api/tags | grep -q llama
 attendre "outil possible : ARTEX"
 
-echo "== miette"
-python3 -I /opt/propolis/propolis.py miettes PC-ESSAI --adresse 127.0.0.1 --sortie /tmp/miettes
-LIEN=$(grep -o '/partage/.*' /tmp/miettes/PC-ESSAI.txt | tr -d '\r')
-curl -s --interface 127.0.0.8 "http://127.0.0.1$LIEN" >/dev/null
-attendre "Miette vol"
-
 echo "== les leurres ne sortent pas"
 if setpriv --reuid=propolis-leurre --regid=propolis-leurre --init-groups python3 -c "import socket; socket.create_connection(('127.0.0.1', 9099), 3)" 2>/dev/null; then echo "SORTIE POSSIBLE"; exit 1; fi
 

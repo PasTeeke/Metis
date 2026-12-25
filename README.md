@@ -7,7 +7,6 @@ Un honeypot qui attire l'intrus, dit si c'est un **humain, un script ou une IA**
 - **15 leurres** : SSH, Telnet (Cowrie), FTP, MySQL, MSSQL, RDP, VNC, Redis, MongoDB, Git, proxy, SMB, WinRM (OpenCanary),
   fausse console web en HTTP et HTTPS, faux serveur d'IA (Ollama).
 - **Pièges reliés entre eux** : le site laisse traîner un mot de passe, qui ouvre le faux SSH.
-- **Miettes** : faux mots de passe à déposer sur tes vraies machines. Si l'un sert, tu sais laquelle a été fouillée.
 - **Alertes** par webhook, mail et syslog (SIEM), avec le verdict, ses raisons et les techniques MITRE ATT&CK.
 - **Page de suivi** et liste d'adresses à bloquer.
 - **Test quotidien** : il touche ses propres leurres et vérifie que l'alerte part. Sans message quotidien, il y a une panne.
@@ -19,7 +18,7 @@ Un honeypot qui attire l'intrus, dit si c'est un **humain, un script ou une IA**
 | Où | Dans le réseau de l'entreprise | Exposé sur Internet |
 | Se fait passer pour | Serveur de sauvegarde | Extranet partenaires |
 | Leurres | Tous | SSH, web, HTTPS, FTP, MySQL, faux serveur d'IA |
-| Alerte immédiate | Dès le premier contact | IA repérée ou miette utilisée |
+| Alerte immédiate | Dès le premier contact | Seulement si une IA est repérée |
 | Reste des visites | Dans l'alerte | Dans le bilan du jour |
 
 Une VM par version. L'externe va dans une DMZ sans aucun accès au réseau interne. Si un pare-feu
@@ -58,15 +57,6 @@ Après une mise à jour du code, relancer `sudo ./install.sh` : les pièges et l
 Pour tout retirer : `sudo ./desinstaller.sh` (ajouter `--tout` pour effacer aussi les journaux).
 
 ## S'en servir
-
-**Semer des miettes** (un nom par endroit) :
-
-```bash
-sudo python3 -I /opt/propolis/propolis.py miettes PC-COMPTA SRV-RH --adresse srv-sauvegarde01 --sortie /root/miettes
-```
-
-Déposer chaque fichier au lieu qui porte son nom, à un endroit où seul un fouineur ira. Prévenir les personnes
-qui gèrent ces machines. Ces comptes n'existent que dans le honeypot : ne pas les créer dans l'Active Directory.
 
 **Page de suivi** : elle n'écoute que sur la machine. Depuis ton poste, remplacer `2200` et `admin@honeypot` par les tiens,
 puis ouvrir `http://127.0.0.1:8099` :

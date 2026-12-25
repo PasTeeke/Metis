@@ -73,37 +73,11 @@ def pieges(conf):
     return json.loads(f.read_text(encoding='utf-8'))
 
 
-def miettes(conf):
-    f = conf['base'] / 'veille' / 'miettes.json'
-    return json.loads(f.read_text(encoding='utf-8')) if f.exists() else {}
-
-
 def ecrire_comptes(conf):
     """Comptes acceptés par le faux SSH. Cowrie relit ce fichier à chaque connexion."""
     p = pieges(conf)
     comptes = [('root', '123456'), ('root', 'admin123'), ('root', 'P@ssw0rd'), ('admin', 'admin'), (p['compte'], p['mdp'])]
-    comptes += [(m['compte'], m['mdp']) for m in miettes(conf).values()]
     ecrire(conf['base'] / 'leurres' / 'cowrie' / 'etc' / 'userdb.txt', ''.join(f'{u}:x:{m}\n' for u, m in comptes))
-
-
-def semer(conf, lieux, adresse, sortie):
-    """Crée un faux pense-bête par lieu, chacun avec son compte unique : s'il sert, on sait d'où il a fuité."""
-    tous, sortie = miettes(conf), Path(sortie)
-    sortie.mkdir(parents=True, exist_ok=True)
-    for lieu in lieux:
-        if not re.fullmatch(r'[\w.-]{1,60}', lieu):
-            raise ValueError(f'lieu {lieu!r} : lettres, chiffres, point, tiret seulement')
-        pris = {m['compte'] for m in tous.values()}
-        while (compte := f'svc-sauv-{secrets.randbelow(9000) + 1000}') in pris:
-            pass
-        m = tous.setdefault(lieu, {'compte': compte, 'mdp': f'Svg-{secrets.token_hex(6)}', 'lien': secrets.token_hex(8)})
-        web = next((f"{'https' if s == 'https' else 'http'}://{adresse}:{conf['ports'][s]}" for s in ('https', 'web') if conf['ports'][s]), '')
-        lignes = [f"Acces {conf['titre']}", '', f'Serveur : {adresse}', f"Compte : {m['compte']}", f"Mot de passe : {m['mdp']}",
-                  *([f"SSH : port {conf['ports']['ssh']}"] if conf['ports']['ssh'] else []), *([f"Console : {web}/partage/{m['lien']}"] if web else [])]
-        (sortie / f'{lieu}.txt').write_text('\r\n'.join(lignes) + '\r\n', encoding='utf-8')
-    ecrire(conf['base'] / 'veille' / 'miettes.json', json.dumps(tous, ensure_ascii=False, indent=1))
-    ecrire_comptes(conf)
-    print(f'{len(lieux)} miette(s) dans {sortie}. Dépose chaque fichier au lieu qui porte son nom, puis efface ce dossier.')
 
 
 def preparer(conf, pickle_cowrie):
@@ -266,8 +240,6 @@ def serveur_web(conf, service='web'):
                 self.repondre(503, 'application/json', '{"error":"server busy, please try again.  maximum pending requests exceeded"}')
             elif self.command == 'POST' and chemin == '/wp-login.php':
                 self.repondre(200, 'text/html', wp.replace('<form', '<div id="login_error">Erreur : identifiants incorrects.</div><form', 1))
-            elif chemin.startswith('/partage/'):
-                self.repondre(200, 'text/html', accueil)
             elif self.command == 'POST' and chemin == '/login':
                 self.repondre(401, 'text/html', accueil.replace('<form', '<p>Identifiant ou mot de passe incorrect.</p><form', 1))
             elif chemin in pages:
@@ -548,7 +520,7 @@ def envoyer(conf, canal, titre, corps, donnees=None):
             s.send_message(m)
     elif canal == 'syslog':
         hote, _, port = a['syslog'].partition(':')
-        gravite = {1: 5, 2: 4, 3: 2, 4: 1}.get((donnees or {}).get('niveau'), 6)
+        gravite = {1: 5, 2: 4, 3: 2}.get((donnees or {}).get('niveau'), 6)
         ligne = f"<{16 * 8 + gravite}>1 {datetime.now(timezone.utc):%Y-%m-%dT%H:%M:%SZ} {re.sub(r'[^!-~]', '-', conf['nom'])} propolis - - - "
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
             s.sendto((ligne + json.dumps(donnees or {'titre': titre})).encode(), (hote, int(port or 514)))
@@ -578,7 +550,6 @@ class Veille:
 
     def tour(self, maintenant=None):
         maintenant, touches_ = maintenant or time.time(), set()
-        self.miettes = miettes(self.conf)
         for nom, s in self.suivis.items():
             for ligne in s.lignes():
                 try:
@@ -626,23 +597,19 @@ class Veille:
             return              # une preuve acquise ne s'efface pas
         ia = 'IA' in verdict and certitude != 'faible'
         actif = any(e['type'] in ('commande', 'fichier') or e.get('reussi') for e in d['evts'])
-        texte = '\n'.join(e['texte'] for e in d['evts'])
-        fuites = sorted(set(d.get('miettes', [])) | {l for l, m in self.miettes.items() if any(m[k] in texte for k in ('compte', 'mdp', 'lien'))})
-        niveau = 4 if fuites else 3 if ia else 2 if actif else 1
-        change = fuites != d.get('miettes', []) or ia and (verdict != d['verdict'] or certitude == 'forte' != d.get('certitude'))
-        d |= {'verdict': verdict, 'certitude': certitude, 'raisons': raisons, 'outil': outil, 'miettes': fuites,
+        niveau = 3 if ia else 2 if actif else 1
+        change = ia and (verdict != d['verdict'] or certitude == 'forte' != d.get('certitude'))
+        d |= {'verdict': verdict, 'certitude': certitude, 'raisons': raisons, 'outil': outil,
               'techniques': techniques(d['evts']), 'services': sorted({e['service'] for e in d['evts']})}
         if (niveau > d['niveau'] or change) and niveau >= {'contact': 1, 'interaction': 2, 'ia': 3}[self.conf['niveau']]:
-            quoi = {1: 'Quelqu\'un touche le honeypot', 2: 'Quelqu\'un est entré dans le honeypot', 3: 'IA détectée dans le honeypot',
-                    4: 'Faux mot de passe utilisé'}[niveau]
+            quoi = {1: 'Quelqu\'un touche le honeypot', 2: 'Quelqu\'un est entré dans le honeypot', 3: 'IA détectée dans le honeypot'}[niveau]
             dernier = next((e['texte'] for e in reversed(d['evts']) if e['texte']), '')
             self.alerter(niveau, f"[Propolis {self.conf['mode']} {self.conf['nom']}] {quoi} : {d['ip']}", '\n'.join([
                 f"Verdict : {verdict} (certitude {certitude})" + (f', outil possible : {outil}' if outil else ''),
                 f"Première trace : {datetime.fromtimestamp(d['debut'], timezone.utc):%d/%m/%Y %H:%M:%S} UTC", f"Services : {', '.join(d['services'])}",
-                *([f"Miette volée ici : {', '.join(fuites)}. Ce lieu a sans doute été fouillé, va voir."] if fuites else []),
                 *(f'- {t}' for t in d['techniques']),
                 *(f'- {propre(r)}' for r in raisons), f'Dernière action : {propre(dernier)}']),
-                {'niveau': niveau} | {k: d[k] for k in ('ip', 'debut', 'verdict', 'certitude', 'outil', 'services', 'techniques', 'miettes', 'raisons')})
+                {'niveau': niveau} | {k: d[k] for k in ('ip', 'debut', 'verdict', 'certitude', 'outil', 'services', 'techniques', 'raisons')})
         d['niveau'] = max(niveau, d['niveau'])
 
     def alerter(self, niveau, titre, corps, donnees):
@@ -732,7 +699,7 @@ def tester(conf):
 def resumer(x):
     """Une visite sans ses événements bruts, pour ne pas remplir la mémoire."""
     x['commandes'] = [propre(e['texte'], 160) for e in x.pop('evts') if e['type'] == 'commande'][:100]
-    return {'miettes': [], 'techniques': [], 'services': []} | x
+    return {'techniques': [], 'services': []} | x
 
 
 def visites(conf, jours):
@@ -757,7 +724,7 @@ def rapport(conf, jours):
         if x['niveau'] >= 2:
             print(f"\n{datetime.fromtimestamp(x['debut'], timezone.utc):%d/%m/%Y %H:%M} UTC  {x['ip']}  {x['verdict']} (certitude {x['certitude']})")
             print(*(f'  - {propre(r)}' for r in x['raisons']), sep='\n')
-            print(*(f'  {t}' for t in [*x['techniques'], *(f'miette volée : {m}' for m in x['miettes'])]), sep='\n')
+            print(*(f'  {t}' for t in x['techniques']), sep='\n')
             print(*(f'  $ {c}' for c in x['commandes']), sep='\n')
 
 
@@ -789,7 +756,7 @@ def page(conf):
         blocs.append(f"<details{' class=grave' if x['niveau'] >= 3 else ''}><summary><b>{e(x['verdict'])}</b> {e(x['ip'])}"
                      f"<span>{datetime.fromtimestamp(x['fin'], timezone.utc):%d/%m %H:%M} UTC</span><span>certitude {e(x['certitude'])}</span>"
                      f"<span>{e(', '.join(x['services']))}</span></summary><div>"
-                     + liste('Faux mot de passe volé ici', x['miettes']) + liste('Pourquoi ce verdict', x['raisons'])
+                     + liste('Pourquoi ce verdict', x['raisons'])
                      + liste('Techniques', x['techniques'])
                      + (f"<strong>Commandes</strong><pre>{e(chr(10).join(x['commandes']))}</pre>" if x['commandes'] else '') + '</div></details>')
     return (f'<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">'
@@ -836,10 +803,6 @@ def main():
     s.add_parser('test', help='vérifie toute la chaîne')
     s.add_parser('rapport', help='résume les visites').add_argument('--jours', type=int, default=7)
     s.add_parser('blocage', help='adresses entrées dans un leurre, à relire avant de bloquer').add_argument('--jours', type=int, default=7)
-    m = s.add_parser('miettes', help='crée de faux mots de passe à déposer sur de vraies machines')
-    m.add_argument('lieux', nargs='+', help='un nom par endroit, par exemple PC-COMPTA')
-    m.add_argument('--adresse', required=True, help='adresse ou nom du honeypot, vu du réseau')
-    m.add_argument('--sortie', default='miettes')
     o = a.parse_args()
     os.umask(0o027)
     conf = lire_conf(o.conf)
@@ -851,8 +814,6 @@ def main():
             f.start()
         for f in fils:
             f.join()
-    elif o.quoi == 'miettes':
-        semer(conf, o.lieux, o.adresse, o.sortie)
     elif o.quoi == 'blocage':
         print(*a_bloquer(conf, o.jours), sep='\n')
     elif o.quoi == 'veille':

@@ -68,8 +68,14 @@ Elle n'écoute que sur la VM. Depuis votre poste, ouvrir un tunnel (adapter le p
 ssh -p 2200 -L 8099:127.0.0.1:8099 admin@10.0.20.15
 ```
 
-Puis aller sur `http://127.0.0.1:8099`. On y trouve le nombre de visites et de verdicts, le tableau de toutes les visites
-(aussi en version Excel), puis le détail des 200 plus importantes : raisons, techniques, comptes pièges, documents, commandes, et un lien vers la fiche.
+Puis aller sur `http://127.0.0.1:8099`. La page montre, dans cet ordre :
+
+1. le nombre d'adresses à examiner ;
+2. les visites par jour et par heure, une alvéole par heure : vide pour un simple contact, pleine pour un visiteur entré, rouge pour une IA ;
+3. les visites à examiner : raisons, comptes pièges, documents, techniques, commandes, lien vers la fiche ;
+4. le tableau de toutes les visites.
+
+En haut, « Télécharger ce rapport » donne la même page en un seul fichier, et « Tableau pour Excel » le format csv.
 
 ## Lire une alerte
 

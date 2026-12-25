@@ -493,6 +493,17 @@ class Chaine(unittest.TestCase):
             else:
                 self.assertRaises(OSError, lire)
 
+    def test_retard_rattrape(self):
+        """Veille arrêtée pendant deux visites de la même adresse : les deux sont jugées et signalées."""
+        with open(self.b / 'journaux/web.json', 'a') as f:
+            for age in (9000, 10):
+                f.write(json.dumps({'t': time.time() - age, 'ip': '192.0.2.1', 'methode': 'GET', 'chemin': '/', 'entetes': {}, 'corps': ''}) + '\n')
+        v = P.Veille(self.conf)
+        v.tour()
+        v.sauver()
+        self.assertEqual(len(self.envois), 2)
+        self.assertEqual([x['verdict'] for x in P.visites(self.conf, 7)], ['Indéterminé'] * 2)
+
     def test_rapport_liste_tout_le_monde(self):
         self.requete('192.0.2.1')                           # simple contact
         self.requete('192.0.2.2', corps='artex <script>')
@@ -505,7 +516,7 @@ class Chaine(unittest.TestCase):
                 P.rapport(self.conf, 7, forme)
             for ip in ('192.0.2.1', '192.0.2.2'):
                 self.assertIn(ip, sortie.getvalue(), forme)
-            self.assertRegex(sortie.getvalue(), r'\d\d/\d\d/\d{4} \d\d:\d\d:\d\d')
+            self.assertRegex(sortie.getvalue(), r'\d\d:\d\d:\d\d')
             self.assertNotIn('<script', sortie.getvalue())
 
     def test_vue_commune(self):

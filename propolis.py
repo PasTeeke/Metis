@@ -16,6 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))    # python3 -I ne le f
 import appareils
 import as400
 import labyrinthe
+import pagehtml
 from fiche import fiche, nom_fiche
 from machines import MACHINES
 
@@ -840,6 +841,7 @@ class Veille:
         self.file = reste
 
     def clore(self, ip):
+        self.evaluer(self.dossiers[ip])       # en rattrapant un retard, la visite peut finir avant d'avoir été jugée
         d, self.presse = self.dossiers.pop(ip), True
         journal(self.d / 'dossiers.jsonl').info(json.dumps(d, ensure_ascii=False))
 
@@ -927,7 +929,7 @@ def visites(conf, jours):
         if os.path.getmtime(f) < limite:
             continue
         with open(f, encoding='utf-8') as h:
-            tous += [resumer(x) for x in map(json.loads, h) if x['fin'] >= limite]
+            tous += [resumer(x) for x in map(json.loads, h) if x['fin'] >= limite and x['verdict']]
     if (d / 'etat.json').exists():
         tous += [resumer(x) for x in json.loads((d / 'etat.json').read_text())['dossiers'].values() if x['fin'] >= limite and x['verdict']]
     tous = [x | {'sonde': conf['nom']} for x in tous]
@@ -1071,44 +1073,10 @@ def a_bloquer(conf, jours):
                    and not any(ipaddress.ip_address(x['ip']) in r for r in conf['reseaux'])}, key=ipaddress.ip_address)
 
 
-STYLE = '''
-:root{color-scheme:light dark;--fond:light-dark(#fbf8f1,#17140f);--carte:light-dark(#fff,#211c15);--texte:light-dark(#2a2419,#efe7d8);
---doux:light-dark(#6d624e,#a99c84);--trait:light-dark(#e4dbc8,#3a3226);--miel:light-dark(#8a5300,#f0b44c);--rouge:light-dark(#a8261c,#ff9384)}
-*{box-sizing:border-box}body{margin:0;background:var(--fond);color:var(--texte);font:16px/1.5 system-ui,sans-serif}
-main{max-width:70rem;margin:auto;padding:1.5rem 1rem 4rem}h1{font-size:1.5rem;margin:0}p{color:var(--doux);margin:.25rem 0 1.5rem}
-dl{display:flex;flex-wrap:wrap;gap:.5rem 2.5rem;margin:0 0 2rem}dt{color:var(--doux);font-size:.875rem}dd{margin:0;font-size:1.75rem;font-variant-numeric:tabular-nums}
-h2{font-size:1.125rem;margin:2rem 0 .75rem}.large{overflow-x:auto}table{border-collapse:collapse;font-size:.875rem;font-variant-numeric:tabular-nums}
-th,td{text-align:left;padding:.4rem .9rem .4rem 0;border-bottom:1px solid var(--trait);white-space:nowrap}th{color:var(--doux);font-weight:600}
-details{background:var(--carte);border:1px solid var(--trait);border-radius:6px;margin-bottom:.5rem}
-summary{padding:.75rem 1rem;cursor:pointer}summary:focus-visible{outline:2px solid var(--miel)}
-summary b{color:var(--miel)}.grave summary b{color:var(--rouge)}summary span{color:var(--doux);margin-left:.75rem}
-details div{padding:0 1rem 1rem;overflow-wrap:anywhere}ul{margin:.25rem 0 1rem;padding-left:1.25rem}
-pre{white-space:pre-wrap;background:var(--fond);padding:.75rem;border-radius:4px;margin:0;font-size:.875rem}a{color:var(--miel)}'''
-
-
 def page(conf, jours=7, export=False):
-    e, tous = html.escape, visites(conf, jours)
-    chiffres = [('Visites', len(tous)), ('Entrés', sum(x['niveau'] >= 2 for x in tous)), *collections.Counter(x['verdict'] for x in tous).most_common()]
-    blocs, fiches = [], conf['base'] / 'veille' / 'fiches'
-    for x in sorted(tous, key=lambda x: (-x['niveau'], -x['fin']))[:200]:
-        liste = lambda titre, l: f"<strong>{titre}</strong><ul>{''.join(f'<li>{e(propre(i))}</li>' for i in l)}</ul>" if l else ''
-        blocs.append(f"<details{' class=grave' if x['niveau'] >= 3 else ''}><summary><b>{e(x['verdict'])}</b> {e(x['ip'])}"
-                     + (f"<span>{e(x['sonde'])}</span>" if conf['sondes'] else '') +
-                     f"<span>{datetime.fromtimestamp(x['fin'], timezone.utc):%d/%m %H:%M} UTC</span><span>certitude {e(x['certitude'])}</span>"
-                     f"<span>{e(', '.join(x['services']))}</span></summary><div>"
-                     + (f'<p><a href="/fiche/{nom_fiche(x)}">Fiche d\'incident</a></p>' if not export and x['sonde'] == conf['nom'] and (fiches / nom_fiche(x)).exists() else '')
-                     + liste('Pourquoi ce verdict', x['raisons'])
-                     + liste('Comptes pièges visés', x['pieges']) + liste('Techniques', x['techniques']) + liste('Documents', x['documents'])
-                     + (f"<p>{phrase_perdu(x).capitalize()}</p>" if x['perdu'][0] else '')
-                     + (f"<strong>Commandes</strong><pre>{e(chr(10).join(x['commandes']))}</pre>" if x['commandes'] else '') + '</div></details>')
-    return (f'<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">'
-            f"<title>Propolis {e(conf['nom'])}</title><style>{STYLE}</style></head><body><main><h1>Propolis {e(conf['mode'])}, {e(conf['nom'])}</h1>"
-            f'<p>{jours} derniers jours, au {datetime.now(timezone.utc):%d/%m/%Y %H:%M} UTC. '
-            + ('' if export else '<a href="/blocage.txt">Adresses à bloquer</a>, <a href="/rapport.csv">tableau pour Excel</a>, <a href="/visites.json">données</a>') + '</p><dl>'
-            + ''.join(f'<div><dt>{e(n)}</dt><dd>{v}</dd></div>' for n, v in chiffres) + '</dl>'
-            + ('<h2>Toutes les visites</h2><div class="large" tabindex="0"><table><tr>' + ''.join(f'<th scope="col">{c}</th>' for c in COLONNES) + '</tr>'
-               + ''.join('<tr>' + ''.join(f'<td>{e(v)}</td>' for v in l) + '</tr>' for l in lignes(tous)[:2000]) + '</table></div><h2>Détail</h2>' if tous else '')
-            + (''.join(blocs) or '<p>Aucune visite. Le test quotidien confirme que les leurres répondent.</p>') + '</main></body></html>')
+    fiches = conf['base'] / 'veille' / 'fiches'
+    lien = lambda x: f'/fiche/{nom_fiche(x)}' if not export and x['sonde'] == conf['nom'] and (fiches / nom_fiche(x)).exists() else None
+    return pagehtml.page(conf, visites(conf, jours), jours, export, propre, phrase_perdu, lien)
 
 
 def serveur_page(conf, port):
@@ -1127,6 +1095,8 @@ def serveur_page(conf, port):
                 genre, corps = 'text/plain', ''.join(f'{i}\n' for i in a_bloquer(conf, 7))
             elif (m := re.fullmatch(r'/fiche/([\d-]+[\da-f._]+\.md)', self.path)) and (f := conf['base'] / 'veille' / 'fiches' / m[1]).is_file():
                 genre, corps = 'text/plain', f.read_text(encoding='utf-8')
+            elif self.path == '/rapport.html':
+                genre, corps = 'text/html', page(conf, export=True)
             elif self.path == '/rapport.csv':
                 genre, texte = 'text/csv', io.StringIO()
                 csv.writer(texte, delimiter=';').writerows([COLONNES, *lignes(visites(conf, 7))])
@@ -1137,6 +1107,8 @@ def serveur_page(conf, port):
                 return self.send_error(404)
             self.send_response(200)
             self.send_header('Content-Type', f'{genre}; charset=utf-8')
+            if self.path.startswith('/rapport.'):
+                self.send_header('Content-Disposition', f'attachment; filename="propolis-{self.path[1:]}"')
             self.send_header('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'")
             self.send_header('X-Content-Type-Options', 'nosniff')
             self.end_headers()

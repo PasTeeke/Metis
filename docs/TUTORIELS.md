@@ -12,8 +12,31 @@ Les adresses sont des exemples : `10.0.20.15` pour l'interne, `10.0.90.10` pour 
 
 ## 1. Premier honeypot interne
 
-**Il faut** : une VM dédiée, Debian 12+ ou Ubuntu 24.04+, avec une IP fixe, et le dossier de Propolis copié dessus.
-La mémoire nécessaire sous forte charge n'a pas été mesurée.
+**Étape A. Créer la VM** dans votre hyperviseur (VMware, Hyper-V, Proxmox...) :
+
+- système Ubuntu Server 24.04 ou Debian 12, sans interface graphique, avec le serveur SSH coché à l'installation ;
+- 2 processeurs, 4 Go de mémoire, 20 Go de disque : un point de départ prudent, pas un minimum mesuré ;
+- carte réseau en mode **pont** (bridge), pas en NAT, sinon tous les visiteurs auront la même adresse ;
+- une IP fixe, et rien d'autre d'installé dessus.
+
+**Étape B. Copier Propolis.** Sur la page GitHub du dépôt : bouton **Code**, puis **Download ZIP**. Depuis votre poste
+(PowerShell ou terminal), dans le dossier du téléchargement :
+
+```bash
+scp Propolis-main.zip admin@10.0.20.15:
+```
+
+Puis se connecter à la VM et ouvrir l'archive :
+
+```bash
+ssh admin@10.0.20.15
+```
+
+```bash
+sudo apt install -y unzip && unzip Propolis-main.zip && cd Propolis-main
+```
+
+Toutes les commandes `./install.sh` se lancent depuis ce dossier.
 
 **Étape 1. Installer les paquets.**
 

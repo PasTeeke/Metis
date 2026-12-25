@@ -114,11 +114,13 @@ de test. Tous les réglages sont dans [CONFIGURATION.md](CONFIGURATION.md).
 
 ## Mettre à jour
 
-Remplacer le contenu du dossier par la nouvelle version, puis :
+Copier la nouvelle archive sur la VM, comme dans le [tutoriel 1](TUTORIELS.md#1-premier-honeypot-interne), puis :
 
 ```bash
-sudo ./install.sh
+unzip -o Propolis-main.zip && cd Propolis-main && sudo ./install.sh
 ```
+
+Les réglages, les pièges et l'historique sont gardés.
 
 ## Où sont les données
 

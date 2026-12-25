@@ -4,6 +4,34 @@ Ce guide installe deux VM : un faux contrôleur AD en interne et un faux routeur
 Les adresses sont des exemples, à remplacer par les vôtres. Pour une autre machine, adapter la liste des ports
 (tableau du [README](../README.md) et section `[ports]` de `/etc/propolis.toml`).
 
+## Le pare-feu en deux minutes
+
+Un honeypot attire des pirates. Si l'un d'eux en prend le contrôle, il ne doit pas pouvoir aller plus loin. D'où la règle
+de base : **on peut entrer dans le piège, mais pas en sortir.**
+
+```text
+Internet ----> [pare-feu] ----> VM externe (le piège)
+                                    |
+                                    X  interdit
+                                    |
+                              le vrai réseau
+```
+
+Il suffit de quatre règles, dans cet ordre :
+
+1. les visiteurs peuvent toucher les faux services ;
+2. vous seul pouvez administrer la VM (port 2200) ;
+3. la VM peut envoyer ses alertes, lire l'heure et résoudre les noms ;
+4. **tout le reste de ce qui sort de la VM est bloqué.**
+
+Pour l'externe, il faut en plus une **redirection de port** : ce qui arrive sur l'adresse Internet part vers la VM.
+
+Commencer par la VM interne : elle ne demande ni Internet, ni redirection. Avec une simple box, en rester là : elle ne
+permet en général pas d'isoler une VM exposée. La liste de blocage est une option à part, à ignorer au début
+([tutoriel 5](TUTORIELS.md#5-bloquer-automatiquement-les-attaquants)).
+
+Le détail suit.
+
 ## 1. Le plan
 
 | Zone | Exemple | Contenu |

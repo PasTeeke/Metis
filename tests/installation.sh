@@ -11,6 +11,8 @@ attendre() { for _ in $(seq 40); do grep -q -- "$1" $R && return 0; sleep 0.5; d
 
 ./install.sh "$1" "$MACHINE"
 sed -i 's#^webhook = ""#webhook = "http://127.0.0.1:9099/"\nsmtp = "127.0.0.1"\nsmtp_port = 9025\nstarttls = false\nde = "a@exemple.fr"\nvers = "b@exemple.fr"\nsyslog = "127.0.0.1:9514"#' /etc/propolis.toml
+# La machine de GitHub occupe parfois le port 443.
+[ $MACHINE = as400 ] || sed -i 's/^# https = 443/https = 8443/' /etc/propolis.toml
 [ $MACHINE != linux ] || sed -i 's/^# ssh = 22/ssh = 2222/' /etc/propolis.toml
 ./install.sh
 for c in WEBHOOK MAIL SYSLOG; do attendre "$c.*"; done
@@ -20,7 +22,7 @@ echo "== services"; systemctl is-active $(python3 -I /opt/propolis/propolis.py u
 echo "== visite depuis une autre adresse"
 curl -s --interface 127.0.0.9 -A 'norma/0.4' http://127.0.0.1/ >/dev/null
 curl -s --interface 127.0.0.9 http://127.0.0.1/.env | grep -q SSH_PASSWORD
-if [ $MACHINE = linux ]; then curl -sk --interface 127.0.0.9 https://127.0.0.1/ -o /dev/null; curl -s --interface 127.0.0.9 http://127.0.0.1:11434/api/tags | grep -q llama; fi
+if [ $MACHINE = linux ]; then curl -sk --interface 127.0.0.9 https://127.0.0.1:8443/ -o /dev/null; curl -s --interface 127.0.0.9 http://127.0.0.1:11434/api/tags | grep -q llama; fi
 attendre "outil possible : ARTEX"
 
 if systemctl is-active -q propolis-partage; then

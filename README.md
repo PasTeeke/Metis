@@ -33,8 +33,7 @@ Un honeypot qui attire l'intrus, dit si c'est un **humain, un script ou une IA**
 | | Interne | Externe |
 |---|---|---|
 | Où | Dans le réseau de l'entreprise | Exposé sur Internet |
-| Se fait passer pour | Serveur de sauvegarde | Extranet partenaires |
-| Leurres | Tous | SSH, web, HTTPS, FTP, MySQL, faux serveur d'IA |
+| Machine par défaut | Contrôleur AD | Routeur Cisco |
 | Alerte immédiate | Dès le premier contact | Seulement si une IA est repérée |
 | Reste des visites | Dans l'alerte | Dans le bilan du jour |
 
@@ -45,7 +44,7 @@ fait la redirection de port, il doit garder l'adresse source, sinon tous les vis
 
 | `machine` | Se présente comme | Leurres | Empreinte réseau |
 |---|---|---|---|
-| `linux` | Serveur Linux | Ceux du tableau ci-dessus | Celle de la VM |
+| `linux` | Serveur Linux | En interne, tous ceux de Cowrie et d'OpenCanary, WinRM, le partage et le faux serveur d'IA ; en externe : SSH, web, HTTPS, FTP, MySQL, faux serveur d'IA | Celle de la VM |
 | `windows` | Windows Server | Web, HTTPS, FTP, MSSQL, RDP ; en interne, aussi le partage et WinRM | Windows Server 2016 |
 | `controleur-ad` | Contrôleur de domaine | LDAP, Kerberos, RPC, catalogue global, RDP, web ; en interne, aussi le DNS, le partage et WinRM | Windows Server 2016 |
 | `as400` | IBM i | Écran 5250, FTP, annuaire 449, serveurs hôtes, web | IBM i 7.1 |

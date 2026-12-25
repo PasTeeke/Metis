@@ -5,6 +5,8 @@ table inet propolis {
 	chain sortie {
 		type filter hook output priority 0; policy accept;
 		meta skuid "propolis-leurre" ct state established,related accept
+		# Le faux partage se parle à lui-même pour lister ses dossiers.
+		meta skuid "propolis-leurre" ip daddr 127.0.0.1 tcp dport { 49771, 49772 } accept
 		meta skuid "propolis-leurre" counter reject
 	}
 }

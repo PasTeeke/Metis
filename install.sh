@@ -9,15 +9,16 @@ command -v nft >/dev/null || { echo "nftables manque : apt install nftables"; ex
 python3 -c 'import ensurepip' 2>/dev/null || { echo "venv manque : apt install python3-venv"; exit 1; }
 
 if [ ! -f /etc/propolis.toml ]; then
-    case "${1:-}" in interne|externe) ;; *) echo "Usage : sudo ./install.sh interne|externe"; exit 1 ;; esac
+    case "${1:-}" in interne|externe) ;; *) echo "Usage : sudo ./install.sh interne|externe [linux|windows|as400]"; exit 1 ;; esac
+    case "${2:-linux}" in linux|windows|as400) ;; *) echo "Machine inconnue : $2 (linux, windows ou as400)"; exit 1 ;; esac
     install -m 640 propolis.exemple.toml /etc/propolis.toml
-    sed -i "s/^mode = .*/mode = \"$1\"/" /etc/propolis.toml
+    sed -i "s/^mode = .*/mode = \"$1\"/; s/^machine = .*/machine = \"${2:-linux}\"/" /etc/propolis.toml
     echo "Réglages créés : /etc/propolis.toml. Règle l'alerte et les ports, puis relance install.sh."
     exit 0
 fi
 
 SYSTEMD=0; [ -d /run/systemd/system ] && SYSTEMD=1
-[ $SYSTEMD = 0 ] || systemctl stop propolis-ssh propolis-reseau propolis-web propolis-veille 2>/dev/null || true
+[ $SYSTEMD = 0 ] || systemctl stop 'propolis-*' 2>/dev/null || true
 
 # Un port déjà pris (souvent le vrai SSH) : on s'arrête, on ne touche pas à ta configuration.
 python3 -I - <<'PY'
@@ -43,8 +44,8 @@ usermod -aG propolis-leurre propolis
 chown root:propolis /etc/propolis.toml; chmod 640 /etc/propolis.toml
 
 mkdir -p /opt/propolis
-cp -r propolis.py cowrie_propolis.py systemd /opt/propolis/
-for v in cowrie==3.1.13 opencanary==0.9.10; do
+cp -r *.py systemd /opt/propolis/
+for v in cowrie==3.1.13 opencanary==0.9.10 impacket==0.13.1; do
     d=/opt/propolis/${v%%=*}
     [ -x "$d/bin/pip" ] || python3 -m venv "$d"
     "$d/bin/pip" install -q --disable-pip-version-check "$v"
@@ -62,7 +63,17 @@ if [ $SYSTEMD = 1 ]; then
     cp systemd/*.service systemd/*.timer /etc/systemd/system/
     cp systemd/propolis.tmpfiles /etc/tmpfiles.d/propolis.conf
     systemctl daemon-reload
-    systemctl enable --now propolis-parefeu propolis-ssh propolis-reseau propolis-web propolis-veille propolis-test.timer
+    # Repartir propre si le mode ou la machine a changé.
+    for u in /etc/systemd/system/*.wants/propolis-*; do [ ! -e "$u" ] || systemctl disable -q "$(basename "$u")"; done
+    nft delete table inet propolis_masque 2>/dev/null || true
+    MACHINE=$(python3 -I -c "import tomllib; print(tomllib.load(open('/etc/propolis.toml','rb')).get('machine','linux'))")
+    rm -f /etc/sysctl.d/90-propolis.conf
+    if [ "$MACHINE" != linux ]; then
+        cp "systemd/masque-$MACHINE.sysctl" /etc/sysctl.d/90-propolis.conf
+        sysctl -q -p /etc/sysctl.d/90-propolis.conf
+    fi
+    mapfile -t UNITES < <(python3 -I /opt/propolis/propolis.py unites)
+    systemctl enable -q --now "${UNITES[@]}"
     sleep 8
     systemctl start propolis-test || { journalctl -u propolis-test -n 20 --no-pager; exit 1; }
     echo "Propolis tourne. L'alerte de test doit être arrivée."

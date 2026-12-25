@@ -1,7 +1,12 @@
 """python3 -m unittest discover tests"""
-import json, os, sys, tempfile, threading, time, unittest, urllib.error, urllib.request
+import ssl
+import subprocess
+import json, os, socket, struct, sys, tempfile, threading, time, unittest, urllib.error, urllib.request
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent.parent))
+import as400
+import labyrinthe
+import masque
 import propolis as P
 
 PIEGE = {'mot': 'lynx00ff', 'a': 20, 'b': 22, 'mdp': 'Svg-secret', 'test': 'jeton-test'}
@@ -74,6 +79,104 @@ class Techniques(unittest.TestCase):
         self.assertEqual(P.techniques([dict(web('GET / \nUser-Agent: Mozilla/5.0\n'), service='web')]), [])
 
 
+class Labyrinthe(unittest.TestCase):
+    def test_stable_et_sans_fin(self):
+        chemin = ()
+        for _ in range(12):
+            dossiers, fichiers = labyrinthe.lister('cle', chemin)
+            self.assertIn('acces.conf', fichiers)
+            self.assertTrue(labyrinthe.lire('cle', (*chemin, 'restauration.log')))
+            chemin = (*chemin, dossiers[0])
+        self.assertIsNone(labyrinthe.lister('cle', ('inconnu',)))
+        self.assertIsNone(labyrinthe.lire('cle', ('inconnu', 'acces.conf')))
+        self.assertNotEqual(labyrinthe.lister('cle', ()), labyrinthe.lister('autre', ()))
+
+    def test_borne(self):
+        def compter(c):
+            return 1 + sum(compter((*c, d)) for d in labyrinthe.lister('cle', c, 3)[0])
+        self.assertLess(compter(()), 200)
+
+    def test_temps_perdu(self):
+        evts = [web('GET /archives-lynx00ff/web-01/ \nHost: x', 10), web('GET /inventaire/lynx00ff-42 \n', 70), web('GET / \nReferer: /archives-lynx00ff/', 99)]
+        self.assertEqual(P.perdu(evts, PIEGE), (2, 60))
+
+
+def paquet(drapeaux, options=b'', src=b'\x0a\0\0\x01', dst=b'\x0a\0\0\x02', ports=(21, 5000)):
+    tcp = struct.pack('!HHIIBBHHH', *ports, 1000, 2000, (20 + len(options)) // 4 << 4, drapeaux, 64240, 0, 0) + options
+    return struct.pack('!BBHHHBBH4s4s', 0x45, 0, 20 + len(tcp), 0, 0x4000, 64, 6, 0, src, dst) + tcp
+
+
+class Masque(unittest.TestCase):
+    LINUX = bytes.fromhex('020405b4' '0402' '080a0000000100000002' '01' '030307')
+
+    def sommes(self, p):
+        self.assertEqual(masque.somme(p[:20]), 0)
+        self.assertEqual(masque.somme(p[12:20] + struct.pack('!BBH', 0, 6, len(p) - 20) + p[20:]), 0)
+
+    def test_as400(self):
+        m = masque.Masque('as400')
+        self.assertIsNone(m.reecrire(paquet(2, bytes.fromhex('02040578'), b'\x0a\0\0\x02', b'\x0a\0\0\x01', (5000, 21))))
+        p = m.reecrire(paquet(0x52, self.LINUX))
+        self.sommes(p)
+        self.assertEqual(p[40:].hex(), '02040578' '01030300' '0101' '080a0000000100000002')
+        self.assertEqual((p[33], p[34:36], p[8]), (0x12, b'\xff\xff', 64))        # sans ECN
+        self.assertEqual(p[24:32], paquet(0x52)[24:32])                           # numéros de séquence intacts
+
+    def test_windows(self):
+        p = masque.Masque('windows').reecrire(paquet(0x12, self.LINUX))
+        self.sommes(p)
+        self.assertEqual(p[40:].hex(), '020405b4' '01030308' '0402' '080a0000000100000002')
+        self.assertEqual((p[34:36], p[8]), (b'\x20\0', 128))
+
+    def test_trafic_normal_et_paquets_casses(self):
+        m = masque.Masque('as400')
+        self.assertIsNone(m.reecrire(paquet(0x18)))
+        self.assertIsNone(m.reecrire(paquet(0x12)[:30]))
+        self.assertEqual(masque.lire_options(b'\x02\x09\x01'), {})
+
+
+class As400(unittest.TestCase):
+    def ouvrir(self, service):
+        self.vus = []
+        s = as400.Serveur(('127.0.0.1', 0), service, 'S10TEST', {'connexion': 8476}, lambda ip, *x: self.vus.append(x))
+        threading.Thread(target=s.serve_forever, daemon=True).start()
+        self.addCleanup(s.server_close)
+        self.addCleanup(s.shutdown)
+        c = socket.create_connection(s.server_address, 3)
+        self.addCleanup(c.close)
+        return c, c.makefile('rb')
+
+    def test_ftp(self):
+        c, f = self.ouvrir('ftp')
+        self.assertEqual(f.readline(), b'220-QTCP at S10TEST.\r\n')
+        f.readline()
+        c.sendall(b'USER qsecofr\r\n')
+        self.assertTrue(f.readline().startswith(b'331'))
+        c.sendall(b'PASS secret\r\n')
+        self.assertIn(b'QSECOFR rejected', f.readline())
+        self.assertIn(('ftp', 'login', 'qsecofr / secret'), self.vus)
+
+    def test_annuaire(self):
+        c, f = self.ouvrir('annuaire')
+        c.sendall(b'as-signon')
+        self.assertEqual(f.read(5), b'+' + struct.pack('>I', 8476))
+
+    def test_ecran_5250(self):
+        c, f = self.ouvrir('telnet')
+        self.assertEqual(f.read(6), b"\xff\xfd'\xff\xfd\x18")        # reconnu par nmap
+        c.sendall(b'\xff\xfb\x18\xff\xfa\x18\x00IBM-3179-2\xff\xf0')
+        def ecran():
+            recu = b''
+            while not recu.endswith(b'\xff\xef'):
+                recu += f.read(1)
+            return recu.decode('cp037')
+        self.assertIn('Sign On', ecran())
+        trame = bytes.fromhex('0000 12a0 0000 04 000000 0635f1') + b'\x11\x06\x35' + 'QSECOFR'.encode('cp037') + b'\x11\x07\x35' + 'SECRET'.encode('cp037')
+        c.sendall(trame + b'\xff\xef')
+        self.assertIn('User QSECOFR does not exist', ecran())
+        self.assertIn(('telnet', 'login', 'QSECOFR / SECRET'), self.vus)
+
+
 class Chaine(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -112,6 +215,26 @@ class Chaine(unittest.TestCase):
         self.requete('192.0.2.2', corps='artex')
         P.Veille(conf).tour()
         self.assertEqual([t.split(' : ')[-1] for t, _ in self.envois], ['192.0.2.2'])
+
+    def test_certificat_ancien(self):
+        P.certificat('hote.test', self.b / 'k', self.b / 'c')
+        ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER).load_cert_chain(self.b / 'c', self.b / 'k')
+        vu = subprocess.run(['openssl', 'x509', '-in', self.b / 'c', '-noout', '-startdate'], capture_output=True, text=True).stdout
+        self.assertGreater(time.time() - ssl.cert_time_to_seconds(vu.strip().split('=')[1]), 86400 * 100)
+
+    def test_machines(self):
+        def conf(mode, machine):
+            (self.b / 'm.toml').write_text(f'dossier = "{self.b}"\nmode = "{mode}"\nmachine = "{machine}"\n')
+            return P.lire_conf(self.b / 'm.toml')
+        c = conf('externe', 'as400')
+        self.assertEqual((c['ports']['ssh'], c['ports']['telnet'], c['ports']['connexion']), (0, 23, 8476))
+        self.assertIn('propolis-masque@as400', P.unites(c))
+        self.assertNotIn('propolis-ssh', P.unites(c))
+        self.assertNotIn('propolis-reseau', P.unites(c))
+        self.assertIn('propolis-partage', P.unites(conf('interne', 'windows')))
+        self.assertNotIn('propolis-partage', P.unites(conf('externe', 'windows')))
+        self.assertIn('propolis-ssh', P.unites(conf('externe', 'linux')))
+        self.assertRaises(ValueError, conf, 'externe', 'amiga')
 
     def test_mode_obligatoire(self):
         (self.b / 'e.toml').write_text(f'dossier = "{self.b}"\n')

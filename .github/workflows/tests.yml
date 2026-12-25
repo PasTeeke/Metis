@@ -20,8 +20,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: [interne, externe]
+        cas: [interne linux, externe linux, interne windows, externe as400]
     steps:
       - uses: actions/checkout@v4
+      - run: sudo apt-get update -q && sudo apt-get install -y -q nmap smbclient
       - run: sudo systemctl stop docker mysql 2>/dev/null || true
-      - run: sudo tests/installation.sh ${{ matrix.mode }}
+      - run: sudo tests/installation.sh ${{ matrix.cas }}

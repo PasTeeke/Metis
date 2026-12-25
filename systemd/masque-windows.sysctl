@@ -1,0 +1,4 @@
+# Échelle de fenêtre 8, comme Windows. Horloge TCP sans décalage aléatoire.
+net.ipv4.tcp_sack = 1
+net.ipv4.tcp_rmem = 4096 65536 8388608
+net.ipv4.tcp_timestamps = 2

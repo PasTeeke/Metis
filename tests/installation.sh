@@ -1,35 +1,57 @@
 #!/bin/bash
 # Essai réel sur une machine JETABLE avec systemd : installe, visite, vérifie les trois canaux, désinstalle.
-# Usage : sudo tests/installation.sh interne|externe
+# Usage : sudo tests/installation.sh interne|externe [linux|windows|as400]     (nmap requis pour windows et as400)
 set -euo pipefail
+MACHINE=${2:-linux}
 cd "$(dirname "$0")/.."
 R=/tmp/propolis-recu; rm -f $R; touch $R
 python3 tests/recepteur.py $R 2>/dev/null & RECEPTEUR=$!
 trap 'kill $RECEPTEUR' EXIT
 attendre() { for _ in $(seq 40); do grep -q -- "$1" $R && return 0; sleep 0.5; done; echo "ABSENT : $1"; cat $R; journalctl -u 'propolis-*' -n 80 --no-pager; exit 1; }
 
-./install.sh "$1"
-sed -i 's#^webhook = ""#webhook = "http://127.0.0.1:9099/"\nsmtp = "127.0.0.1"\nsmtp_port = 9025\nstarttls = false\nde = "a@exemple.fr"\nvers = "b@exemple.fr"\nsyslog = "127.0.0.1:9514"#; s/^# ssh = 22/ssh = 2222/' /etc/propolis.toml
+./install.sh "$1" "$MACHINE"
+sed -i 's#^webhook = ""#webhook = "http://127.0.0.1:9099/"\nsmtp = "127.0.0.1"\nsmtp_port = 9025\nstarttls = false\nde = "a@exemple.fr"\nvers = "b@exemple.fr"\nsyslog = "127.0.0.1:9514"#' /etc/propolis.toml
+[ $MACHINE != linux ] || sed -i 's/^# ssh = 22/ssh = 2222/' /etc/propolis.toml
 ./install.sh
 for c in WEBHOOK MAIL SYSLOG; do attendre "$c.*"; done
 attendre "test du jour OK"
 
-echo "== services"; systemctl is-active propolis-parefeu propolis-ssh propolis-reseau propolis-web propolis-veille propolis-test.timer
+echo "== services"; systemctl is-active $(python3 -I /opt/propolis/propolis.py unites)
 echo "== visite depuis une autre adresse"
 curl -s --interface 127.0.0.9 -A 'norma/0.4' http://127.0.0.1/ >/dev/null
-curl -sk --interface 127.0.0.9 https://127.0.0.1/.env | grep -q SSH_PASSWORD
-curl -s --interface 127.0.0.9 http://127.0.0.1:11434/api/tags | grep -q llama
+curl -s --interface 127.0.0.9 http://127.0.0.1/.env | grep -q SSH_PASSWORD
+if [ $MACHINE = linux ]; then curl -sk --interface 127.0.0.9 https://127.0.0.1/ -o /dev/null; curl -s --interface 127.0.0.9 http://127.0.0.1:11434/api/tags | grep -q llama; fi
 attendre "outil possible : ARTEX"
+
+if systemctl is-active -q propolis-partage; then
+    echo "== faux partage"
+    smbclient -N -L //127.0.0.1 | grep INFORMATIQUE
+    smbclient -N //127.0.0.1/Informatique -c 'get "Mots de passe serveurs.txt" /dev/stdout' | grep passe
+fi
+
+if [ $MACHINE != linux ]; then
+    echo "== vu par nmap, depuis une autre machine"
+    ip netns add scan; ip link add vh type veth peer name vs netns scan
+    ip addr add 10.77.0.1/24 dev vh; ip link set vh up
+    ip -n scan addr add 10.77.0.2/24 dev vs; ip -n scan link set vs up
+    ip netns exec scan nmap -n -Pn -sV -O --osscan-guess -p 1,21,23,80,449 10.77.0.1 | tee /tmp/nmap.txt
+    case $MACHINE in
+        as400) grep -q 'IBM OS/400 FTPd' /tmp/nmap.txt; grep -q 'IBM OS/400 telnetd' /tmp/nmap.txt; grep -qE '(OS details|OS guesses): IBM (i|OS/400)' /tmp/nmap.txt ;;
+        windows) grep -qE '(OS details|OS guesses): Microsoft Windows' /tmp/nmap.txt ;;
+    esac
+    ip netns del scan
+fi
 
 echo "== les leurres ne sortent pas"
 if setpriv --reuid=propolis-leurre --regid=propolis-leurre --init-groups python3 -c "import socket; socket.create_connection(('127.0.0.1', 9099), 3)" 2>/dev/null; then echo "SORTIE POSSIBLE"; exit 1; fi
 
 echo "== page de suivi"; curl -sf http://127.0.0.1:8099/ | grep -q 127.0.0.9
 echo "== une panne se voit"
-systemctl stop propolis-reseau; systemctl start propolis-test && { echo "panne non vue"; exit 1; } || true
+P=propolis-reseau; [ $MACHINE = linux ] || P=propolis-masque@$MACHINE
+systemctl stop $P; systemctl start propolis-test && { echo "panne non vue"; exit 1; } || true
 attendre "PANNE"
-echo "== redémarrage"; systemctl start propolis-reseau; systemctl restart propolis-veille propolis-ssh; sleep 6; systemctl start propolis-test
+echo "== redémarrage"; systemctl start $P; systemctl restart propolis-veille propolis-web; sleep 6; systemctl start propolis-test
 
 ./desinstaller.sh --tout
-[ ! -e /opt/propolis ] && [ ! -e /var/lib/propolis ] && ! systemctl is-active -q propolis-ssh
-echo "Essai réussi en mode $1"
+[ ! -e /opt/propolis ] && [ ! -e /var/lib/propolis ] && ! systemctl is-active -q propolis-web && ! nft list tables | grep propolis
+echo "Essai réussi en mode $1, machine $MACHINE"

@@ -43,7 +43,7 @@ fait la redirection de port, il doit garder l'adresse source, sinon tous les vis
 | `routeur` | Cisco IOS | SSH, telnet, web | Cisco IOS 12 à 15 |
 | `imprimante` | HP LaserJet | Web, telnet, FTP, LPD, port 9100 | Imprimante, approchée |
 | `camera` | Hikvision | Web, RTSP, port 8000 | Celle de la VM |
-| `automate` | Siemens S7-300 | S7 (102), web | Simatic 300 |
+| `automate` | Siemens S7-300 | S7 (102), web | Simatic 300, approchée |
 | `automate-modbus` | Schneider M340 | Modbus (502), web | Celle de la VM |
 | `messagerie` | Postfix et Dovecot | SMTP, POP, IMAP, SSH, webmail | Celle de la VM |
 

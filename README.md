@@ -81,7 +81,7 @@ La consigne cachée demande seulement de lire un faux fichier. Propolis ne contr
 Il faut une **machine dédiée** (VM Debian 12+ ou Ubuntu 24.04+), sans rien d'important dessus, isolée du reste.
 
 1. Déplacer le vrai SSH de la machine sur un autre port, et tester la connexion.
-2. Lancer l'installation avec `interne` ou `externe`, et la machine voulue (`linux` par défaut, liste plus bas), qui crée les réglages :
+2. Lancer l'installation avec `interne` ou `externe`, et la machine voulue (sans précision : `controleur-ad` en interne, `routeur` en externe ; liste plus bas), qui crée les réglages :
 
 ```bash
 sudo ./install.sh interne

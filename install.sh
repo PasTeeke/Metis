@@ -10,12 +10,12 @@ python3 -c 'import ensurepip' 2>/dev/null || { echo "venv manque : apt install p
 
 if [ ! -f /etc/propolis.toml ]; then
     MACHINES=$(python3 -B -c 'import machines; print(*machines.MACHINES)')
-    case "${1:-}" in interne|externe) ;; *) echo "Usage : sudo ./install.sh interne|externe [machine]
+    case "${1:-}" in interne) MACHINE=${2:-controleur-ad} ;; externe) MACHINE=${2:-routeur} ;; *) echo "Usage : sudo ./install.sh interne|externe [machine]
 Machines : $MACHINES"; exit 1 ;; esac
-    case " $MACHINES " in *" ${2:-linux} "*) ;; *) echo "Machine inconnue : $2. Au choix : $MACHINES"; exit 1 ;; esac
+    case " $MACHINES " in *" $MACHINE "*) ;; *) echo "Machine inconnue : $MACHINE. Au choix : $MACHINES"; exit 1 ;; esac
     install -m 640 propolis.exemple.toml /etc/propolis.toml
-    sed -i "s/^mode = .*/mode = \"$1\"/; s/^machine = .*/machine = \"${2:-linux}\"/" /etc/propolis.toml
-    echo "Réglages créés : /etc/propolis.toml. Règle l'alerte et les ports, puis relance install.sh."
+    sed -i "s/^mode = .*/mode = \"$1\"/; s/^machine = .*/machine = \"$MACHINE\"/" /etc/propolis.toml
+    echo "Réglages créés : /etc/propolis.toml ($1, $MACHINE). Règle l'alerte et les ports, puis relance install.sh."
     exit 0
 fi
 

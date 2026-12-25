@@ -5,7 +5,7 @@ Cowrie (SSH, Telnet) et OpenCanary (FTP, RDP, bases...) tiennent les faux servic
 Ce fichier prépare les pièges, sert le faux site web, lit les journaux, juge et alerte.
 Bibliothèque standard seulement, Python 3.11 ou plus.
 """
-import argparse, collections, difflib, glob, html, ipaddress, json, logging, logging.handlers, os, pickle, re, secrets
+import argparse, collections, csv, difflib, glob, html, io, ipaddress, json, logging, logging.handlers, os, pickle, re, secrets
 import signal, smtplib, socket, ssl, statistics, struct, subprocess, sys, tempfile, threading, time, tomllib, urllib.error, urllib.request
 from datetime import datetime, timezone
 from email.message import EmailMessage
@@ -941,9 +941,28 @@ def bilan(tous):
     return [f'  {v} : {n}' for v, n in collections.Counter(x['verdict'] for x in tous).most_common()]
 
 
-def rapport(conf, jours):
+COLONNES = ('Première trace (UTC)', 'Dernière trace (UTC)', 'Adresse IP', 'Honeypot', 'Verdict', 'Certitude', 'Services', 'Comptes pièges')
+
+
+def lignes(tous):
+    """Une ligne par visite, la plus récente d'abord. Rien ici n'est un texte libre de l'attaquant."""
+    heure = lambda t: f'{datetime.fromtimestamp(t, timezone.utc):%d/%m/%Y %H:%M:%S}'
+    return [(heure(x['debut']), heure(x['fin']), x['ip'], x['sonde'], x['verdict'], x['certitude'], ', '.join(x['services']), ', '.join(x['pieges']))
+            for x in sorted(tous, key=lambda x: -x['fin'])]
+
+
+def rapport(conf, jours, forme='texte'):
     tous = visites(conf, jours)
+    if forme == 'html':
+        return print(page(conf, jours, export=True))
+    if forme == 'csv':
+        sys.stdout.write('\ufeff')       # sans cette marque, Excel abîme les accents
+        return csv.writer(sys.stdout, delimiter=';').writerows([COLONNES, *lignes(tous)])
     print(f"Propolis {conf['mode']}, {jours} derniers jours : {len(tous)} visites", *bilan(tous), sep='\n')
+    if tous:
+        tableau = [COLONNES, *lignes(tous)]
+        tailles = [max(map(len, c)) for c in zip(*tableau)]
+        print('', *('  '.join(v.ljust(n) for v, n in zip(l, tailles)).rstrip() for l in tableau), '\nDétail des visiteurs entrés dans un leurre :', sep='\n')
     for x in sorted(tous, key=lambda x: -x['fin']):
         if x['niveau'] >= 2:
             print(f"\n{datetime.fromtimestamp(x['debut'], timezone.utc):%d/%m/%Y %H:%M} UTC  {x['sonde']}  {x['ip']}  {x['verdict']} (certitude {x['certitude']})")
@@ -1058,6 +1077,8 @@ STYLE = '''
 *{box-sizing:border-box}body{margin:0;background:var(--fond);color:var(--texte);font:16px/1.5 system-ui,sans-serif}
 main{max-width:70rem;margin:auto;padding:1.5rem 1rem 4rem}h1{font-size:1.5rem;margin:0}p{color:var(--doux);margin:.25rem 0 1.5rem}
 dl{display:flex;flex-wrap:wrap;gap:.5rem 2.5rem;margin:0 0 2rem}dt{color:var(--doux);font-size:.875rem}dd{margin:0;font-size:1.75rem;font-variant-numeric:tabular-nums}
+h2{font-size:1.125rem;margin:2rem 0 .75rem}.large{overflow-x:auto}table{border-collapse:collapse;font-size:.875rem;font-variant-numeric:tabular-nums}
+th,td{text-align:left;padding:.4rem .9rem .4rem 0;border-bottom:1px solid var(--trait);white-space:nowrap}th{color:var(--doux);font-weight:600}
 details{background:var(--carte);border:1px solid var(--trait);border-radius:6px;margin-bottom:.5rem}
 summary{padding:.75rem 1rem;cursor:pointer}summary:focus-visible{outline:2px solid var(--miel)}
 summary b{color:var(--miel)}.grave summary b{color:var(--rouge)}summary span{color:var(--doux);margin-left:.75rem}
@@ -1065,8 +1086,8 @@ details div{padding:0 1rem 1rem;overflow-wrap:anywhere}ul{margin:.25rem 0 1rem;p
 pre{white-space:pre-wrap;background:var(--fond);padding:.75rem;border-radius:4px;margin:0;font-size:.875rem}a{color:var(--miel)}'''
 
 
-def page(conf):
-    e, tous = html.escape, visites(conf, 7)
+def page(conf, jours=7, export=False):
+    e, tous = html.escape, visites(conf, jours)
     chiffres = [('Visites', len(tous)), ('Entrés', sum(x['niveau'] >= 2 for x in tous)), *collections.Counter(x['verdict'] for x in tous).most_common()]
     blocs, fiches = [], conf['base'] / 'veille' / 'fiches'
     for x in sorted(tous, key=lambda x: (-x['niveau'], -x['fin']))[:200]:
@@ -1075,15 +1096,18 @@ def page(conf):
                      + (f"<span>{e(x['sonde'])}</span>" if conf['sondes'] else '') +
                      f"<span>{datetime.fromtimestamp(x['fin'], timezone.utc):%d/%m %H:%M} UTC</span><span>certitude {e(x['certitude'])}</span>"
                      f"<span>{e(', '.join(x['services']))}</span></summary><div>"
-                     + (f'<p><a href="/fiche/{nom_fiche(x)}">Fiche d\'incident</a></p>' if x['sonde'] == conf['nom'] and (fiches / nom_fiche(x)).exists() else '')
+                     + (f'<p><a href="/fiche/{nom_fiche(x)}">Fiche d\'incident</a></p>' if not export and x['sonde'] == conf['nom'] and (fiches / nom_fiche(x)).exists() else '')
                      + liste('Pourquoi ce verdict', x['raisons'])
                      + liste('Comptes pièges visés', x['pieges']) + liste('Techniques', x['techniques']) + liste('Documents', x['documents'])
                      + (f"<p>{phrase_perdu(x).capitalize()}</p>" if x['perdu'][0] else '')
                      + (f"<strong>Commandes</strong><pre>{e(chr(10).join(x['commandes']))}</pre>" if x['commandes'] else '') + '</div></details>')
     return (f'<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">'
             f"<title>Propolis {e(conf['nom'])}</title><style>{STYLE}</style></head><body><main><h1>Propolis {e(conf['mode'])}, {e(conf['nom'])}</h1>"
-            f'<p>7 derniers jours. <a href="/blocage.txt">Adresses à bloquer</a>, <a href="/visites.json">données</a></p><dl>'
+            f'<p>{jours} derniers jours, au {datetime.now(timezone.utc):%d/%m/%Y %H:%M} UTC. '
+            + ('' if export else '<a href="/blocage.txt">Adresses à bloquer</a>, <a href="/rapport.csv">tableau pour Excel</a>, <a href="/visites.json">données</a>') + '</p><dl>'
             + ''.join(f'<div><dt>{e(n)}</dt><dd>{v}</dd></div>' for n, v in chiffres) + '</dl>'
+            + ('<h2>Toutes les visites</h2><div class="large" tabindex="0"><table><tr>' + ''.join(f'<th scope="col">{c}</th>' for c in COLONNES) + '</tr>'
+               + ''.join('<tr>' + ''.join(f'<td>{e(v)}</td>' for v in l) + '</tr>' for l in lignes(tous)[:2000]) + '</table></div><h2>Détail</h2>' if tous else '')
             + (''.join(blocs) or '<p>Aucune visite. Le test quotidien confirme que les leurres répondent.</p>') + '</main></body></html>')
 
 
@@ -1103,6 +1127,10 @@ def serveur_page(conf, port):
                 genre, corps = 'text/plain', ''.join(f'{i}\n' for i in a_bloquer(conf, 7))
             elif (m := re.fullmatch(r'/fiche/([\d-]+[\da-f._]+\.md)', self.path)) and (f := conf['base'] / 'veille' / 'fiches' / m[1]).is_file():
                 genre, corps = 'text/plain', f.read_text(encoding='utf-8')
+            elif self.path == '/rapport.csv':
+                genre, texte = 'text/csv', io.StringIO()
+                csv.writer(texte, delimiter=';').writerows([COLONNES, *lignes(visites(conf, 7))])
+                corps = '\ufeff' + texte.getvalue()
             elif self.path == '/visites.json':
                 genre, corps = 'application/json', json.dumps(visites(conf, 7), ensure_ascii=False)
             else:
@@ -1126,7 +1154,9 @@ def main():
     s.add_parser('unites', help='liste les services systemd utiles')
     s.add_parser('veille', help='lit les journaux, juge et alerte')
     s.add_parser('test', help='vérifie toute la chaîne')
-    s.add_parser('rapport', help='résume les visites').add_argument('--jours', type=int, default=7)
+    r = s.add_parser('rapport', help='liste les visites : adresses, heures, verdicts')
+    r.add_argument('--jours', type=int, default=7)
+    r.add_argument('--forme', choices=('texte', 'html', 'csv'), default='texte')
     s.add_parser('blocage', help='adresses entrées dans un leurre, à relire avant de bloquer').add_argument('--jours', type=int, default=7)
     s.add_parser('fiche', help="affiche la dernière fiche d'incident, ou la dernière d'une adresse").add_argument('ip', nargs='?', default='')
     s.add_parser('collecte', help='va chercher les visites des autres Propolis')
@@ -1168,7 +1198,7 @@ def main():
     elif o.quoi == 'test':
         sys.exit(tester(conf))
     else:
-        rapport(conf, o.jours)
+        rapport(conf, o.jours, o.forme)
 
 
 if __name__ == '__main__':

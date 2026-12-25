@@ -87,6 +87,7 @@ echo "== les leurres ne sortent pas"
 if setpriv --reuid=propolis-leurre --regid=propolis-leurre --init-groups python3 -c "import socket; socket.create_connection(('127.0.0.1', 9099), 3)" 2>/dev/null; then echo "SORTIE POSSIBLE"; exit 1; fi
 
 echo "== page de suivi"; curl -sf http://127.0.0.1:8099/ | grep -q 127.0.0.9
+for f in texte html csv; do propolis rapport --forme $f | grep 127.0.0.9 >/dev/null; done
 echo "== une panne se voit"
 P=$(python3 -I /opt/propolis/propolis.py unites | grep propolis-masque || echo propolis-web)
 systemctl stop $P; systemctl start propolis-test && { echo "panne non vue"; exit 1; } || true

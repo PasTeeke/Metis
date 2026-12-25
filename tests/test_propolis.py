@@ -1,7 +1,7 @@
 """python3 -m unittest discover tests"""
 import ssl
 import subprocess
-import contextlib, json, os, socket, struct, sys, tempfile, threading, time, unittest, urllib.error, urllib.request
+import contextlib, io, json, os, socket, struct, sys, tempfile, threading, time, unittest, urllib.error, urllib.request
 from pathlib import Path
 from unittest import mock
 sys.path.insert(0, str(Path(__file__).parent.parent))
@@ -492,6 +492,21 @@ class Chaine(unittest.TestCase):
                 self.assertEqual(lire(), attendu)
             else:
                 self.assertRaises(OSError, lire)
+
+    def test_rapport_liste_tout_le_monde(self):
+        self.requete('192.0.2.1')                           # simple contact
+        self.requete('192.0.2.2', corps='artex <script>')
+        v = P.Veille(self.conf)
+        v.tour()
+        v.sauver()
+        for forme in ('texte', 'html', 'csv'):
+            sortie = io.StringIO()
+            with contextlib.redirect_stdout(sortie):
+                P.rapport(self.conf, 7, forme)
+            for ip in ('192.0.2.1', '192.0.2.2'):
+                self.assertIn(ip, sortie.getvalue(), forme)
+            self.assertRegex(sortie.getvalue(), r'\d\d/\d\d/\d{4} \d\d:\d\d:\d\d')
+            self.assertNotIn('<script', sortie.getvalue())
 
     def test_vue_commune(self):
         self.requete('192.0.2.1', corps='artex')

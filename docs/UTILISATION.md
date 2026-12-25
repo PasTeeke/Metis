@@ -17,7 +17,7 @@ Toutes se lancent sur la VM.
 
 | Commande | Effet |
 |---|---|
-| `sudo propolis rapport` | Visites des 7 derniers jours, détail de ceux qui sont entrés |
+| `sudo propolis rapport` | Toutes les visites des 7 derniers jours : adresses, heures, verdicts, puis le détail de ceux qui sont entrés |
 | `sudo propolis rapport --jours 30` | Même chose sur 30 jours |
 | `sudo propolis fiche` | Dernière fiche d'incident |
 | `sudo propolis fiche 10.0.30.42` | Dernière fiche de cette adresse |
@@ -26,6 +26,33 @@ Toutes se lancent sur la VM.
 | `sudo systemctl start propolis-test` | Refait le test de toute la chaîne |
 | `systemctl --failed` | Services en panne |
 | `journalctl -u propolis-veille -n 50` | Derniers messages de la veille |
+
+## Le rapport
+
+Trois formes, à choisir avec `--forme` :
+
+| Forme | Pour |
+|---|---|
+| `texte` (par défaut) | Lire dans le terminal |
+| `html` | Ouvrir dans un navigateur, imprimer en PDF, envoyer |
+| `csv` | Ouvrir dans Excel, trier, filtrer |
+
+```bash
+sudo propolis rapport --jours 30 --forme html > rapport.html
+```
+
+```bash
+sudo propolis rapport --jours 30 --forme csv > rapport.csv
+```
+
+Chaque ligne donne la première et la dernière trace en heure UTC, l'adresse IP, le honeypot, le verdict, la certitude, les
+services touchés et les comptes pièges visés. Une adresse qui revient après 30 minutes de calme fait une nouvelle ligne.
+
+Pour récupérer le fichier depuis votre poste :
+
+```bash
+scp -P 2200 admin@10.0.20.15:rapport.html .
+```
 
 Pour garder une fiche dans un fichier :
 
@@ -41,8 +68,8 @@ Elle n'écoute que sur la VM. Depuis votre poste, ouvrir un tunnel (adapter le p
 ssh -p 2200 -L 8099:127.0.0.1:8099 admin@10.0.20.15
 ```
 
-Puis aller sur `http://127.0.0.1:8099`. On y trouve le nombre de visites et de verdicts, puis chaque visite, la plus
-grave d'abord : raisons, techniques, comptes pièges, documents, commandes, et un lien vers la fiche.
+Puis aller sur `http://127.0.0.1:8099`. On y trouve le nombre de visites et de verdicts, le tableau de toutes les visites
+(aussi en version Excel), puis le détail des 200 plus importantes : raisons, techniques, comptes pièges, documents, commandes, et un lien vers la fiche.
 
 ## Lire une alerte
 

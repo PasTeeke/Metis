@@ -59,7 +59,7 @@ serveur = smbserver.SimpleSMBServer(conf['ecoute'], conf['port'], smbserverclass
 serveur.setSMB2Support(True)
 interne = serveur.getServer()
 reglages = interne.getServerConfig()
-for cle, valeur in (('server_name', conf['hote'].upper()[:15]), ('server_os', 'Windows Server 2016 Standard 14393'), ('server_domain', 'WORKGROUP')):
+for cle, valeur in (('server_name', conf['hote'].upper()[:15]), ('server_os', 'Windows Server 2016 Standard 14393'), ('server_domain', conf.get('domaine', 'WORKGROUP'))):
     reglages.set('global', cle, valeur)
 interne.setServerConfig(reglages)
 interne.processConfigFile()

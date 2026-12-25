@@ -23,6 +23,6 @@ jobs:
         cas: [interne linux, externe linux, interne controleur-ad, externe as400, externe routeur, externe messagerie]
     steps:
       - uses: actions/checkout@v4
-      - run: sudo apt-get update -q && sudo apt-get install -y -q nmap smbclient
+      - run: sudo apt-get update -q && sudo apt-get install -y -q nmap smbclient bind9-dnsutils openssh-server
       - run: sudo systemctl stop docker mysql 2>/dev/null || true
       - run: sudo tests/installation.sh ${{ matrix.cas }}

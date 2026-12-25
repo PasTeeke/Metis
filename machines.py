@@ -5,6 +5,7 @@ serveur    en-tête Server du site                titre, accueil, page   contenu
 date_avant l'en-tête Date passe avant Server     basic      le site demande un compte (texte du « realm »)
 ftp        bannière FTP (OpenCanary)             propres    services tenus par appareils.py à la place des leurres habituels
 ssh        version annoncée ; ssh_ferme : le faux SSH refuse tout, car le shell derrière est un Linux
+comptes    comptes pièges du faux domaine, le dernier sans préauthentification Kerberos
 masque     empreinte réseau (masque.py), absente si la vraie machine tourne sous Linux
 Les bannières viennent des signatures publiques de nmap. Aucune n'a été comparée à une vraie machine.
 """
@@ -21,7 +22,8 @@ MACHINES = {
                 'leurres': deux('web https ftp mssql rdp smb winrm', 'web https ftp mssql rdp'), 'masque': 'windows'},
     'controleur-ad': {'hote': deux('SRV-DC01'), 'serveur': 'Microsoft-IIS/10.0', 'titre': 'Services de certificats Active Directory',
                       'accueil': "Demander un certificat, afficher l'etat d'une demande.",
-                      'leurres': deux('web kerberos rpc ldap catalogue smb rdp winrm', 'web kerberos rpc ldap catalogue rdp'), 'masque': 'windows'},
+                      'leurres': deux('web dns kerberos rpc ldap catalogue smb rdp winrm', 'web kerberos rpc ldap catalogue rdp'), 'masque': 'windows',
+                      'comptes': ['svc_backup', 'adm_sql', 'svc_scan']},
     'as400': {'hote': deux('S10B4F7A', 'S10C52E1'), 'serveur': 'Apache', 'propres': ('ftp', 'telnet'),
               'leurres': deux('web ftp telnet annuaire ddm central base commande connexion'), 'masque': 'as400'},
     'mainframe': {'hote': deux('ZOSPROD1'), 'serveur': 'IBM_HTTP_Server', 'date_avant': True, 'propres': ('ftp', 'telnet'),

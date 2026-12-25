@@ -183,7 +183,7 @@ class As400(unittest.TestCase):
 class Appareils(unittest.TestCase):
     def ouvrir(self, machine, service):
         self.vus = []
-        s = as400.Serveur(('127.0.0.1', 0), service, 'SRV-DC01', {}, lambda ip, *x: self.vus.append(x), appareils.genre(machine, service), machine, 'corp.local')
+        s = as400.Serveur(('127.0.0.1', 0), service, 'SRV-DC01', {}, lambda ip, *x: self.vus.append(x), appareils.genre(machine, service), machine, 'corp.local', ['svc_backup', 'svc_scan'], '192.0.2.9')
         threading.Thread(target=s.serve_forever, args=(0.02,), daemon=True).start()
         self.addCleanup(s.server_close)
         self.addCleanup(s.shutdown)
@@ -211,13 +211,55 @@ class Appareils(unittest.TestCase):
         demande = t(0x6A, t(0x30, t(0xA1, b'\2\1\5'), t(0xA2, b'\2\1\x0a'), t(0xA4, corps)))
         c.sendall(struct.pack('>I', len(demande)) + demande)
         self.assertIn(bytes.fromhex('a603020106'), f.read(struct.unpack('>I', f.read(4))[0]))        # compte inconnu
-        self.assertIn(('kerberos', 'login', 'jdupont@CORP.LOCAL / Kerberos'), self.vus)
+        self.assertIn(('kerberos', 'client', 'jdupont@CORP.LOCAL / Kerberos, compte cherché'), self.vus)
 
     def test_rdp(self):
         c, f = self.ouvrir('windows', 'rdp')
         c.sendall(b'\x03\0\0*%\xe0\0\0\0\0\0Cookie: mstshash=nmap\r\n\x01\0\x08\0\x03\0\0\0')     # sonde de nmap
         self.assertEqual(f.read(19), b'\x03\0\0\x13\x0e\xd0\0\0\x124\0\x02\x1f\x08\0\x02\0\0\0')
         self.assertIn(('rdp', 'login', 'nmap / RDP'), self.vus)
+
+    def demande_kerberos(self, compte, preuve=b''):
+        t = appareils.tlv
+        corps = t(0x30, t(0xA0, b'\3\5\0\0\0\0\0'), t(0xA1, appareils.principal(1, compte)), t(0xA2, t(0x1B, b'CORP.LOCAL')),
+                  t(0xA3, appareils.principal(2, 'krbtgt')), t(0xA8, t(0x30, b'\2\1\x17')))
+        demande = t(0x6A, t(0x30, t(0xA1, b'\2\1\5'), t(0xA2, b'\2\1\x0a'), preuve, t(0xA4, corps)))
+        c, f = self.ouvrir('controleur-ad', 'kerberos')
+        c.sendall(struct.pack('>I', len(demande)) + demande)
+        return f.read(struct.unpack('>I', f.read(4))[0])
+
+    def test_kerberos_comptes_pieges(self):
+        t = appareils.tlv
+        self.assertIn(bytes.fromhex('a603020106'), self.demande_kerberos('jdupont'))
+        self.assertIn(bytes.fromhex('a603020119'), self.demande_kerberos('svc_backup'))         # existe, mot de passe exigé
+        essai = t(0xA3, t(0x30, t(0x30, t(0xA1, b'\2\1\2'), t(0xA2, t(4, b'x')))))
+        self.assertIn(bytes.fromhex('a603020118'), self.demande_kerberos('svc_backup', essai))  # mot de passe faux
+        self.assertIn(('kerberos', 'login', 'svc_backup@CORP.LOCAL / Kerberos, mot de passe essayé'), self.vus)
+        self.assertEqual(self.demande_kerberos('SVC_scan')[0], 0x6B)                            # hash AS-REP
+        self.assertIn('hash AS-REP demandé', self.vus[-1][2])
+
+    def test_dns(self):
+        class S: hote, domaine, adresse = 'SRV-DC01', 'corp.local', '192.0.2.9'
+        def demander(nom, genre):
+            return appareils.dns(struct.pack('>6H', 7, 0x100, 1, 0, 0, 0) + appareils.nom_dns(nom) + struct.pack('>HH', genre, 1), S)
+        self.assertTrue(demander('corp.local', 1)[2].endswith(bytes((192, 0, 2, 9))))
+        self.assertIn(b'\x08srv-dc01', demander('_ldap._tcp.dc._msdcs.CORP.local', 33)[2])
+        code = lambda *q: demander(*q)[2][3] & 15
+        self.assertEqual([code('rien.corp.local', 1), code('_msdcs.corp.local', 1), code('exemple.fr', 1), code('corp.local', 252)], [3, 0, 2, 5])
+        self.assertRaises((ValueError, IndexError, struct.error), appareils.dns, b'\0' * 12, S)
+
+    def test_udp(self):
+        vus = []
+        s = appareils.Udp(('127.0.0.1', 0), 'dns', 'SRV-DC01', lambda *a: vus.append(a), 'corp.local', [], '192.0.2.9')
+        threading.Thread(target=s.serve_forever, args=(0.02,), daemon=True).start()
+        self.addCleanup(s.server_close)
+        self.addCleanup(s.shutdown)
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as c:
+            c.settimeout(5)
+            c.sendto(b'n\xffimporte quoi', s.server_address)
+            c.sendto(struct.pack('>6H', 7, 0, 1, 0, 0, 0) + appareils.nom_dns('corp.local') + struct.pack('>HH', 1, 1), s.server_address)
+            self.assertEqual(c.recv(500)[:2], b'\0\7')
+        self.assertIn('illisible', vus[0][3])
 
     def test_s7(self):
         c, f = self.ouvrir('automate', 's7')
@@ -306,6 +348,8 @@ class Chaine(unittest.TestCase):
         vrai = P.envoyer
         self.addCleanup(setattr, P, 'envoyer', vrai)
         P.envoyer = self.envoyer
+        self.addCleanup(setattr, P, 'adresse_locale', P.adresse_locale)
+        P.adresse_locale = lambda: '10.9.9.9'       # celle de la machine d'essai ne doit pas compter
 
     def envoyer(self, conf, canal, titre, corps, donnees=None):
         if self.panne in (True, canal):
@@ -392,6 +436,78 @@ class Chaine(unittest.TestCase):
         self.assertEqual(urllib.request.urlopen(base + '/blocage.txt').read(), b'192.0.2.1\n')
         with self.assertRaises(urllib.error.HTTPError):
             urllib.request.urlopen(urllib.request.Request(base, headers={'Host': 'pirate.example'}))
+
+    def appareil(self, ip, service, genre, texte):
+        with open(self.b / 'journaux/appareils.json', 'a') as f:
+            f.write(json.dumps({'t': time.time(), 'ip': ip, 'service': service, 'type': genre, 'texte': texte}) + '\n')
+
+    def test_compte_piege_et_fiche(self):
+        self.conf['comptes'] = ['svc_backup']
+        self.appareil('192.0.2.1', 'kerberos', 'login', 'svc_backup@CORP.LOCAL / Kerberos, mot de passe essayé')
+        self.appareil('192.0.2.1', 'ldap', 'login', 'CORP\\paul / Secret-de-Paul')
+        self.appareil('192.0.2.1', 'telnet', 'client', '```\n# faux titre')
+        self.appareil('192.0.2.2', 'kerberos', 'client', 'xsvc_backup2@CORP.LOCAL / Kerberos, compte cherché')
+        P.Veille(self.conf).tour()
+        alertes = {t.split(' : ')[-1]: (t, c) for t, c in self.envois}
+        self.assertIn('vise un compte piège', alertes['192.0.2.1'][0])
+        self.assertNotIn('Fiche', alertes['192.0.2.2'][1])
+        fiches = list((self.b / 'veille/fiches').iterdir())
+        self.assertEqual(len(fiches), 1)
+        self.assertIn(fiches[0].name, alertes['192.0.2.1'][1])
+        texte = fiches[0].read_text()
+        self.assertIn('svc_backup', texte)
+        self.assertIn('CORP\\paul', texte)
+        self.assertNotIn('Secret-de-Paul', texte)
+        self.assertNotIn('\n# faux titre', texte)
+
+    def test_reglages_blocage_et_sondes(self):
+        def conf(mode, fin):
+            (self.b / 'x.toml').write_text(f'dossier = "{self.b}"\nnom = "ici"\nmode = "{mode}"\n{fin}')
+            return P.lire_conf(self.b / 'x.toml')
+        self.assertRaises(ValueError, conf, 'interne', '[blocage]\nport = 1\nlecteurs = ["10.0.0.1"]')
+        self.assertRaises(ValueError, conf, 'externe', '[blocage]\nport = 1')
+        self.assertRaises(ValueError, conf, 'externe', '[sondes]\na = "-oProxyCommand=x"')
+        self.assertRaises(ValueError, conf, 'externe', '[sondes]\nici = "10.0.0.1:22"')
+        self.assertIn('propolis-collecte.timer', P.unites(conf('interne', '[sondes]\nb = "10.0.0.1:22"')))
+
+    def test_blocage_automatique(self):
+        (self.b / 'e.toml').write_text(f'dossier = "{self.b}"\nmode = "externe"\nignorer = ["8.8.4.0/24"]\n[blocage]\nport = 8098\nlecteurs = ["127.0.0.1"]\njamais = ["9.9.9.9"]\n')
+        conf = P.lire_conf(self.b / 'e.toml')
+        for ip in ('8.8.8.8', '9.9.9.9', '10.1.1.1'):
+            self.requete(ip, corps='artex')
+        self.requete('1.1.1.1')                             # simple visite : pas bloquée
+        v = P.Veille(conf)
+        v.tour()
+        v.sauver()
+        self.assertEqual(P.blocage_auto(conf), ['8.8.8.8'])
+        self.assertEqual(P.blocage_auto(conf, time.time() + 86401), [])
+        for lecteurs, attendu in (['127.0.0.1'], b'8.8.8.8\n'), (['10.0.0.1'], None):
+            conf['blocage']['lecteurs'], P.LISTE['texte'] = lecteurs, '8.8.8.8\n'
+            srv = P.serveur_blocage(conf | {'ecoute': '127.0.0.1'}, 0)
+            threading.Thread(target=srv.serve_forever, daemon=True).start()
+            self.addCleanup(srv.server_close)
+            self.addCleanup(srv.shutdown)
+            lire = lambda: urllib.request.urlopen(f'http://127.0.0.1:{srv.server_port}/blocage.txt', timeout=5).read()
+            if attendu:
+                self.assertEqual(lire(), attendu)
+            else:
+                self.assertRaises(OSError, lire)
+
+    def test_vue_commune(self):
+        self.requete('192.0.2.1', corps='artex')
+        v = P.Veille(self.conf)
+        v.tour()
+        v.sauver()
+        recu = json.loads(json.dumps(P.visites(self.conf, 7)))
+        self.conf['sondes'] = {'dmz': '10.0.90.10:2200'}
+        reponse = subprocess.CompletedProcess([], 0, json.dumps(recu).encode(), b'')
+        with mock.patch.object(P.subprocess, 'run', return_value=reponse):
+            self.assertFalse(P.collecter(self.conf))
+        self.assertEqual(sorted(x['sonde'] for x in P.visites(self.conf, 7)), sorted(['dmz', self.conf['nom']]))
+        self.assertIn('dmz', P.page(self.conf))
+        with mock.patch.object(P.subprocess, 'run', return_value=subprocess.CompletedProcess([], 0, json.dumps([recu[0] | {'ip': '<b>'}]).encode(), b'')):
+            self.assertTrue(P.collecter(self.conf))         # réponse piégée : refusée, l'ancienne reste
+        self.assertEqual(len(P.visites(self.conf, 7)), 2)
 
     def test_rotation(self):
         v = P.Veille(self.conf)

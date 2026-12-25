@@ -31,7 +31,7 @@ c = propolis.lire_conf('/etc/propolis.toml'); pris = []
 for n, p in c['ports'].items():
     if p:
         s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        try: s.bind((c.get('ecoute', '0.0.0.0'), p))
+        try: s.bind((propolis.ecoute(c, n), p))
         except OSError as e: pris.append(f'{n} : port {p} ({e.strerror})')
         s.close()
 if pris:
@@ -47,6 +47,13 @@ chown root:propolis /etc/propolis.toml; chmod 640 /etc/propolis.toml
 
 mkdir -p /opt/propolis
 cp -r *.py systemd /opt/propolis/
+cat > /usr/local/bin/propolis <<'SH'
+#!/bin/sh
+# sudo propolis rapport | fiche | blocage ...
+[ "$(id -u)" = 0 ] || { echo "À lancer avec sudo."; exit 1; }
+exec setpriv --reuid=propolis --regid=propolis --init-groups /usr/bin/python3 -I /opt/propolis/propolis.py "$@"
+SH
+chmod 755 /usr/local/bin/propolis
 for v in cowrie==3.1.13 opencanary==0.9.10 impacket==0.13.1; do
     d=/opt/propolis/${v%%=*}
     [ -x "$d/bin/pip" ] || python3 -m venv "$d"

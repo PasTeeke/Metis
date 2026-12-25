@@ -5,7 +5,10 @@ Bibliothèque standard seulement. Une classe par service, sur la base de as400.p
 import base64
 import binascii
 import hashlib
+import os
 import re
+import socket
+import socketserver
 import struct
 import time
 
@@ -282,28 +285,127 @@ class Ldap(Base):
                 return
 
 
-class Kerberos(Base):
-    """Répond « compte inconnu » à tout : c'est ce que voit un outil qui cherche des comptes valides."""
+def entier(v):
+    return tlv(2, v.to_bytes(v.bit_length() // 8 + 1, 'big'))
+
+
+def principal(genre, *noms):
+    return tlv(0x30, tlv(0xA0, entier(genre)), tlv(0xA1, tlv(0x30, *(tlv(0x1B, n.encode()) for n in noms))))
+
+
+def kerberos(brut, s):
+    """Rend (genre d'événement, texte, réponse). s : hote, domaine, comptes.
+
+    Un compte piège existe : le mot de passe est toujours faux. Le dernier de la liste n'exige pas de préauthentification,
+    faute classique : il donne un hash AS-REP tiré au hasard, donc impossible à casser.
+    """
+    demande = dict(decouper(decouper(decouper(brut)[0][1])[0][1]))
+    corps = dict(decouper(decouper(demande[0xA4])[0][1]))
+    domaine, service = decouper(corps[0xA2])[0][1], corps.get(0xA3, principal(2, 'krbtgt', s.domaine.upper()))
+    noms = decouper(dict(decouper(decouper(corps[0xA1])[0][1]))[0xA1])[0][1] if 0xA1 in corps else b''
+    compte = '/'.join(v.decode('utf-8', 'replace') for _, v in decouper(noms))
+    preuves = [decouper(dict(decouper(x))[0xA1])[0][1] for _, x in decouper(decouper(demande[0xA3])[0][1])] if 0xA3 in demande else []
+    types = [int.from_bytes(v, 'big', signed=True) for _, v in decouper(decouper(corps[0xA8])[0][1])] if 0xA8 in corps else []
+    pieges, nom, etype = [c.lower() for c in s.comptes], compte.lower(), 23 if 23 in types else 18
+    genre, quoi, ajout = 'client', 'compte cherché', b''
+    if domaine.decode('utf-8', 'replace').lower() != s.domaine.lower():
+        code = 68                                           # mauvais domaine
+    elif nom in ('krbtgt', 'invité'):
+        code = 18                                           # comptes désactivés dans tout domaine
+    elif nom not in pieges and nom != 'administrateur':
+        code = 6                                            # compte inconnu
+    elif b'\x02' in preuves:
+        genre, quoi, code = 'login', 'mot de passe essayé', 24
+    elif pieges and nom == pieges[-1]:
+        chiffre = lambda n: tlv(0x30, tlv(0xA0, entier(etype)), tlv(0xA1, entier(2)), tlv(0xA2, tlv(4, os.urandom(n))))
+        billet = tlv(0x61, tlv(0x30, tlv(0xA0, entier(5)), tlv(0xA1, tlv(0x1B, domaine)), tlv(0xA2, principal(2, 'krbtgt', s.domaine.upper())), tlv(0xA3, chiffre(1020))))
+        return genre, f"{compte}@{domaine.decode()} / Kerberos, hash AS-REP demandé", tlv(0x6B, tlv(0x30, tlv(0xA0, entier(5)), tlv(0xA1, entier(11)),
+            tlv(0xA3, tlv(0x1B, domaine)), tlv(0xA4, corps[0xA1]), tlv(0xA5, billet), tlv(0xA6, chiffre(246))))
+    else:
+        code = 25                                           # préauthentification exigée : le compte existe
+        info = tlv(0x30, tlv(0x30, tlv(0xA0, entier(18)), tlv(0xA1, tlv(0x1B, f'{s.domaine.upper()}{compte}'.encode()))), tlv(0x30, tlv(0xA0, entier(23))))
+        preuve = lambda n, v=b'': tlv(0x30, tlv(0xA1, entier(n)), tlv(0xA2, tlv(4, v)))
+        ajout = tlv(0xAC, tlv(4, tlv(0x30, preuve(19, info), preuve(2), preuve(16), preuve(15))))
+    t = time.time()
+    erreur = tlv(0x7E, tlv(0x30, tlv(0xA0, entier(5)), tlv(0xA1, entier(30)), tlv(0xA4, tlv(0x18, time.strftime('%Y%m%d%H%M%SZ', time.gmtime(t)).encode())),
+                           tlv(0xA5, entier(int(t % 1 * 1e6))), tlv(0xA6, entier(code)), tlv(0xA9, tlv(0x1B, domaine)), tlv(0xAA, service), ajout))
+    return genre, f"{compte or 'demande sans compte'}@{domaine.decode('utf-8', 'replace')} / Kerberos, {quoi}", erreur
+
+
+def nom_dns(texte):
+    return b''.join(bytes((len(x),)) + x.encode() for x in texte.split('.')) + b'\0'
+
+
+def dns(brut, s):
+    """Zone du faux domaine, et rien d'autre : jamais de recherche vers l'extérieur. s : hote, domaine, adresse."""
+    numero, drapeaux, questions = struct.unpack('>HHH', brut[:6])
+    if drapeaux & 0x8000 or questions != 1:
+        raise ValueError('pas une question')
+    morceaux, i = [], 12
+    while brut[i]:
+        if brut[i] > 63:
+            raise ValueError('nom compressé')
+        morceaux.append(brut[i + 1:i + 1 + brut[i]].decode('ascii', 'replace'))
+        i += 1 + brut[i]
+    genre, classe = struct.unpack('>HH', brut[i + 1:i + 5])
+    question, nom, zone = brut[12:i + 5], '.'.join(morceaux).lower(), s.domaine.lower()
+    hote = f'{s.hote.lower()}.{zone}'
+    a, ns = (1, socket.inet_aton(s.adresse)), (2, nom_dns(hote))
+    soa = (6, nom_dns(hote) + nom_dns(f'hostmaster.{zone}') + struct.pack('>5I', 1043, 900, 600, 86400, 3600))
+    srv = lambda port: [(33, struct.pack('>HHH', 0, 100, port) + nom_dns(hote))]
+    contenu = {zone: [a, ns, soa], hote: [a], f'gc._msdcs.{zone}': [a], f'domaindnszones.{zone}': [a], f'forestdnszones.{zone}': [a]}
+    for service, port in (('ldap', 389), ('kerberos', 88), ('gc', 3268), ('kpasswd', 464)):
+        for suffixe in (zone, f'default-first-site-name._sites.{zone}', f'dc._msdcs.{zone}', f'default-first-site-name._sites.dc._msdcs.{zone}'):
+            contenu[f'_{service}._tcp.{suffixe}'] = srv(port)
+    contenu[f'_ldap._tcp.pdc._msdcs.{zone}'], contenu[f'_ldap._tcp.gc._msdcs.{zone}'], contenu[f'_kerberos._udp.{zone}'] = srv(389), srv(3268), srv(88)
+    code, reponses, autorite, texte = 0, [], b'', f"question DNS {({1: 'A', 2: 'NS', 6: 'SOA', 12: 'PTR', 15: 'MX', 16: 'TXT', 28: 'AAAA', 33: 'SRV', 255: 'ANY'}).get(genre, genre)} {nom or '.'}"
+    if nom == 'version.bind':
+        version = b'Microsoft DNS 10.0.14393 (38391407)'
+        reponses = [(16, bytes((len(version),)) + version)]
+    elif genre in (251, 252):
+        code, texte = 5, f'transfert de zone DNS demandé : {nom}'       # refusé, réglage d'origine d'un Windows
+    elif nom != zone and not nom.endswith('.' + zone):
+        code = 2                                            # échec : ce serveur ne cherche pas pour les autres
+    else:
+        reponses = [x for x in contenu.get(nom, []) if genre in (x[0], 255)]
+        if not reponses:
+            code = 0 if any(n == nom or n.endswith('.' + nom) for n in contenu) else 3
+            autorite = nom_dns(zone) + struct.pack('>HHIH', 6, 1, 3600, len(soa[1])) + soa[1]
+    entete = struct.pack('>6H', numero, 0x8080 | drapeaux & 0x0100 | (0x0400 if code in (0, 3) else 0) | code, 1, len(reponses), bool(autorite), 0)
+    return 'client', texte, entete + question + b''.join(b'\xc0\x0c' + struct.pack('>HHIH', t, 1, 600, len(v)) + v for t, v in reponses) + autorite
+
+
+class Trames(Base):
+    """Kerberos et DNS en TCP : même message qu'en UDP, précédé de sa longueur."""
     def parler(self):
+        lire, taille = (kerberos, '>I') if self.server.service == 'kerberos' else (dns, '>H')
         for _ in range(500):
-            n = struct.unpack('>I', exact(self, 4))[0]
+            n = struct.unpack(taille, exact(self, struct.calcsize(taille)))[0]
             if not 10 < n < 65536:
                 return
-            try:
-                demande = dict(decouper(decouper(decouper(exact(self, n))[0][1])[0][1]))
-                corps = dict(decouper(decouper(demande[0xA4])[0][1]))
-                domaine, service = decouper(corps[0xA2])[0][1], corps[0xA3]
-                noms = decouper(dict(decouper(decouper(corps[0xA1])[0][1]))[0xA1])[0][1] if 0xA1 in corps else b''
-            except (KeyError, IndexError):
-                return
-            compte = '/'.join(v.decode('utf-8', 'replace') for _, v in decouper(noms))
-            self.noter('login' if compte else 'client', f"{compte or 'demande sans compte'}@{domaine.decode('utf-8', 'replace')} / Kerberos")
-            code = 6 if domaine.decode('utf-8', 'replace').lower() == self.server.domaine.lower() else 68     # compte ou domaine inconnu
-            t = time.time()
-            entier = lambda v: tlv(2, v.to_bytes(v.bit_length() // 8 + 1, 'big'))
-            erreur = tlv(0x7E, tlv(0x30, tlv(0xA0, entier(5)), tlv(0xA1, entier(30)), tlv(0xA4, tlv(0x18, time.strftime('%Y%m%d%H%M%SZ', time.gmtime(t)).encode())),
-                                   tlv(0xA5, entier(int(t % 1 * 1e6))), tlv(0xA6, entier(code)), tlv(0xA9, tlv(0x1B, domaine)), tlv(0xAA, service)))
-            self.request.sendall(struct.pack('>I', len(erreur)) + erreur)
+            genre, texte, reponse = lire(exact(self, n), self.server)
+            self.noter(genre, texte)
+            self.request.sendall(struct.pack(taille, len(reponse)) + reponse)
+
+
+class Udp(socketserver.UDPServer):
+    """Kerberos et DNS en UDP. Seulement en interne : une adresse source UDP se falsifie, et ces réponses s'amplifient."""
+    max_packet_size = 4096
+
+    def __init__(self, adresse, service, hote, noter, domaine, comptes, ip):
+        self.service, self.hote, self.noter, self.domaine, self.comptes, self.adresse = service, hote, noter, domaine, comptes, ip
+        super().__init__(adresse, None)
+
+    def finish_request(self, requete, client):
+        try:
+            genre, texte, reponse = (kerberos if self.service == 'kerberos' else dns)(requete[0], self)
+        except (ValueError, IndexError, KeyError, struct.error, UnicodeError):
+            return self.noter(client[0], self.service, 'client', f'message illisible {requete[0][:100].hex()}')
+        self.noter(client[0], self.service, genre, texte)
+        requete[1].sendto(reponse, client)
+
+    def handle_error(self, requete, client):
+        pass
 
 
 class Rpc(Base):
@@ -487,7 +589,7 @@ class Ipcam(Base):
         self.request.sendall(b'\0\0\0\x10\0\0\0\x1e\0\0\0\x1e\0\0\0\0')
 
 
-SERVICES = {'smtp': Smtp, 'soumission': Smtp, 'pop': Pop, 'imap': Imap, 'ldap': Ldap, 'catalogue': Ldap, 'kerberos': Kerberos, 'rpc': Rpc, 'rdp': Rdp,
+SERVICES = {'smtp': Smtp, 'soumission': Smtp, 'pop': Pop, 'imap': Imap, 'ldap': Ldap, 'catalogue': Ldap, 'kerberos': Trames, 'dns': Trames, 'rpc': Rpc, 'rdp': Rdp,
             's7': S7, 'modbus': Modbus, 'vmware': Vmware, 'jetdirect': JetDirect, 'lpd': Lpd, 'rtsp': Rtsp, 'ipcam': Ipcam,
             'annuaire': as400.Annuaire, 'ddm': as400.Muet, 'central': as400.Muet, 'base': as400.Muet, 'commande': as400.Muet, 'connexion': as400.Muet}
 

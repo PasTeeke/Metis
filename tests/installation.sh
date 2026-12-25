@@ -14,6 +14,7 @@ sed -i 's#^webhook = ""#webhook = "http://127.0.0.1:9099/"\nsmtp = "127.0.0.1"\n
 # La machine de GitHub occupe parfois le port 443.
 case $MACHINE in linux|windows|messagerie|nas|esxi|pare-feu) sed -i 's/^# https = 443/https = 8443/' /etc/propolis.toml ;; esac
 case $MACHINE in linux|messagerie|nas|esxi|pare-feu|routeur|aix) sed -i 's/^# ssh = 22/ssh = 2222/' /etc/propolis.toml ;; esac
+[ "$1" = interne ] || sed -i 's/^port = 0 .*/port = 8098/; s/^lecteurs = .*/lecteurs = ["127.0.0.1"]/' /etc/propolis.toml
 ./install.sh
 for c in WEBHOOK MAIL SYSLOG; do attendre "$c.*"; done
 attendre "test du jour OK"
@@ -49,6 +50,38 @@ if [ $MACHINE != linux ]; then
     ip netns del scan
 fi
 
+if [ $MACHINE = controleur-ad ]; then
+    echo "== DNS et compte piège"
+    IP=$(ip -4 route get 192.0.2.1 | grep -oP 'src \K\S+')
+    dig +time=3 @"$IP" _ldap._tcp.dc._msdcs.corp.local SRV | grep -q 'srv-dc01.corp.local'
+    python3 -I - <<'PY'
+import socket, sys
+sys.path.insert(0, '/opt/propolis')
+from appareils import principal, tlv
+corps = tlv(0x30, tlv(0xA1, principal(1, 'svc_backup')), tlv(0xA2, tlv(0x1B, b'CORP.LOCAL')))
+demande = tlv(0x6A, tlv(0x30, tlv(0xA4, corps)))
+s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.bind(('127.0.0.8', 0)); s.settimeout(5); s.sendto(demande, ('127.0.0.1', 88))
+assert bytes.fromhex('a603020119') in s.recv(2000)      # « ce compte existe »
+PY
+    attendre "vise un compte piège\|vise un compte pi.u00e8ge"
+    propolis fiche 127.0.0.8 | grep -q svc_backup
+fi
+if [ "$1" = externe ]; then
+    echo "== liste de blocage"; curl -sf http://127.0.0.1:8098/blocage.txt
+    curl -s --interface 127.0.0.9 http://127.0.0.1:8098/blocage.txt && { echo "LISTE LISIBLE PAR TOUS"; exit 1; } || true
+fi
+if [ "$1 $MACHINE" = "interne linux" ]; then
+    echo "== vue commune, par un vrai SSH"
+    mkdir -p /run/sshd; ssh-keygen -A >/dev/null; /usr/sbin/sshd -p 2200 -o PidFile=/run/sshd-essai.pid
+    ./relier.sh sonde "$(./relier.sh central | grep -o 'ssh-ed25519 [^"]*')"
+    sleep 3; ./relier.sh central dmz 127.0.0.1:2200 --oui
+    systemctl start propolis-collecte; systemctl is-active propolis-collecte.timer
+    grep -q '"sonde": "dmz"' /var/lib/propolis/veille/sondes/dmz.json
+    curl -sf http://127.0.0.1:8099/ | grep -q '<span>dmz</span>'
+    propolis rapport | head -5
+    [ "$(setpriv --reuid=propolis --regid=propolis --init-groups ssh -F /dev/null -i /etc/propolis-ssh/cle -p 2200 -o UserKnownHostsFile=/etc/propolis-ssh/known_hosts -o BatchMode=yes propolis-lecture@127.0.0.1 id | head -c 1)" = "[" ]
+    kill "$(cat /run/sshd-essai.pid)"
+fi
 echo "== les leurres ne sortent pas"
 if setpriv --reuid=propolis-leurre --regid=propolis-leurre --init-groups python3 -c "import socket; socket.create_connection(('127.0.0.1', 9099), 3)" 2>/dev/null; then echo "SORTIE POSSIBLE"; exit 1; fi
 

@@ -209,8 +209,9 @@ class Serveur(socketserver.ThreadingTCPServer):
     daemon_threads = allow_reuse_address = True
     request_queue_size = 64
 
-    def __init__(self, adresse, service, hote, ports, noter, genre=None, machine='as400', domaine=''):
+    def __init__(self, adresse, service, hote, ports, noter, genre=None, machine='as400', domaine='', comptes=(), ip='127.0.0.1'):
         self.service, self.hote, self.ports, self.noter, self.machine, self.domaine = service, hote, ports, noter, machine, domaine
+        self.comptes, self.adresse = comptes, ip
         self.places = threading.BoundedSemaphore(100)
         super().__init__(adresse, genre or GENRES.get(service, Muet))
 

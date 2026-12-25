@@ -11,9 +11,10 @@ rm -f /etc/systemd/system/propolis-* /etc/tmpfiles.d/propolis.conf
 nft delete table inet propolis 2>/dev/null || true
 nft delete table inet propolis_masque 2>/dev/null || true
 if [ -f /etc/sysctl.d/90-propolis.conf ]; then rm /etc/sysctl.d/90-propolis.conf; echo "Réglages TCP d'origine au prochain redémarrage."; fi
-rm -rf /opt/propolis
+rm -rf /opt/propolis /usr/local/bin/propolis
 if [ "${1:-}" = --tout ]; then
-    rm -rf /var/lib/propolis /etc/propolis.toml
+    rm -rf /var/lib/propolis /var/lib/propolis-export /etc/propolis.toml /etc/propolis-ssh
+    userdel -r propolis-lecture 2>/dev/null || true
     userdel propolis 2>/dev/null || true
     userdel propolis-leurre 2>/dev/null || true
     echo "Tout est effacé."

@@ -18,6 +18,7 @@ ignorer = []                      # exemple : ["10.0.0.5", "10.0.8.0/24"]
 # Pour changer ce que le mode choisit :
 # hote = "srv-sauvegarde01"       # nom de la fausse machine
 # domaine = "corp.local"          # domaine annoncé par le faux contrôleur AD et la fausse messagerie
+# comptes = ["svc_backup", "adm_sql", "svc_scan"]   # comptes pièges du faux contrôleur AD, le dernier livre un faux hash
 # niveau = "contact"              # contact, interaction (quelqu'un est entré) ou ia
 
 # page = 8099                     # page de suivi, sur la machine seulement. 0 = coupée
@@ -50,7 +51,8 @@ ignorer = []                      # exemple : ["10.0.0.5", "10.0.8.0/24"]
 # soumission = 587
 # pop = 110
 # imap = 143
-# kerberos = 88                   # contrôleur de domaine, comme les trois suivants
+# dns = 53                        # contrôleur de domaine, comme les quatre suivants. UDP aussi, en interne seulement
+# kerberos = 88
 # rpc = 135
 # ldap = 389
 # catalogue = 3268
@@ -73,3 +75,14 @@ webhook = ""                      # reçoit {"text": "..."} (Slack, Mattermost..
 # smtp_mdp = ""
 # de = "propolis@exemple.fr"
 # vers = "admin@exemple.fr"
+
+# Vue commune : les autres Propolis à relire d'ici. Rempli par « relier.sh central », voir docs/TUTORIELS.md.
+[sondes]
+# externe = "10.0.90.10:2200"
+
+# Liste d'adresses que le pare-feu vient lire. Mode externe seulement, coupée tant que port = 0. Voir docs/TUTORIELS.md.
+[blocage]
+port = 0                          # exemple : 8098. Ne jamais le publier sur Internet
+lecteurs = []                     # adresse du pare-feu, seul autorisé à lire
+heures = 24                       # durée d'un blocage
+jamais = []                       # adresses à ne jamais bloquer : partenaires, agences, supervision

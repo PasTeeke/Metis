@@ -45,12 +45,12 @@ def champs_recus(trame):
 class Base(socketserver.BaseRequestHandler):
     def handle(self):
         self.request.settimeout(60)
-        self.fin = time.time() + 600
+        self.fin, self.apres_cr = time.time() + 600, False
         self.noter('contact', '')
         try:
             self.parler()
-        except (OSError, EOFError, UnicodeError, struct.error):
-            pass
+        except (OSError, EOFError, ValueError, IndexError, KeyError, struct.error):
+            pass        # client parti, ou message cassé : on raccroche
 
     def noter(self, genre, texte):
         self.server.noter(self.client_address[0], self.server.service, genre, texte)
@@ -61,14 +61,18 @@ class Base(socketserver.BaseRequestHandler):
             raise EOFError
         return o[0]
 
-    def ligne(self, echo=False):
+    def ligne(self, echo=False, vide=False):
+        """Une ligne tapée. Les lignes vides sont sautées, sauf si « vide » ou « echo »."""
         texte = bytearray()
-        while len(texte) < 500:
+        while len(texte) < 2000:
             o = self.octet()
+            suite, self.apres_cr = self.apres_cr and o in (0, 10), o == 13
+            if suite:           # la fin de « CR LF » ou « CR NUL », déjà compté
+                continue
             if o == IAC:
                 self.commande()
             elif o in (10, 13):
-                if texte or o == 10 or echo:
+                if texte or vide or echo:
                     break
             else:
                 texte.append(o)
@@ -113,21 +117,25 @@ class Telnet(Base):
             if r and r[0] == 'refus':
                 return self.texte()
 
+    def trame(self):
+        """Ce que le terminal envoie jusqu'à la marque de fin (EOR)."""
+        trame = bytearray()
+        while len(trame) < MAX:
+            o = self.octet()
+            if o != IAC:
+                trame.append(o)
+                continue
+            c = self.request.recv(1, 2)     # MSG_PEEK : IAC doublé = octet 255
+            if c == b'\xff':
+                trame.append(self.octet())
+            elif (r := self.commande()) and r[0] == 'fin':
+                break
+        return bytes(trame)
+
     def cinq250(self):
         self.request.sendall(bytes((IAC, DO, 25, IAC, WILL, 25, IAC, DO, 0, IAC, WILL, 0)) + ecran(self.server.hote))
         for _ in range(5):
-            trame = bytearray()
-            while len(trame) < MAX:
-                o = self.octet()
-                if o != IAC:
-                    trame.append(o)
-                    continue
-                c = self.request.recv(1, 2)     # MSG_PEEK : IAC doublé = octet 255
-                if c == b'\xff':
-                    trame.append(self.octet())
-                elif (r := self.commande()) and r[0] == 'fin':
-                    break
-            champs = champs_recus(trame) + ['', '']
+            champs = champs_recus(self.trame()) + ['', '']
             message = ''
             if champs[0]:
                 self.noter('login', f'{champs[0]} / {champs[1]}')
@@ -145,25 +153,34 @@ class Telnet(Base):
             self.request.sendall(f'\r\n CPF1120 - User {nom[:10]} does not exist.\r\n'.encode())
 
 
+FTP = {     # accueil, demande du mot de passe, refus, système
+    'as400': ('220-QTCP at {hote}.\r\n220 Connection will close if idle more than 5 minutes.', '331 Enter password.',
+              '530 Log on attempt by user {nom} rejected.', '215  OS/400 is the remote operating system. The TCP/IP version is "V7R1M0".'),
+    'mainframe': ('220-FTPD1 IBM FTP CS V1R10 at {hote}, {heure}.\r\n220 Connection will close if idle for more than 5 minutes.', '331 Send password please.',
+                  '530 PASS command failed', '215 MVS is the operating system of this server. FTP Server is running on z/OS.'),
+}
+
+
 class Ftp(Base):
     def commande(self):
         self.octet()
 
     def parler(self):
         dire = lambda t: self.request.sendall(t.encode('utf-8', 'replace') + b'\r\n')
-        dire(f'220-QTCP at {self.server.hote}.\r\n220 Connection will close if idle more than 5 minutes.')
+        accueil, demande, refus, systeme = FTP[self.server.machine]
+        dire(accueil.format(hote=self.server.hote, heure=time.strftime('%H:%M:%S on %Y-%m-%d')))
         nom = ''
         for _ in range(50):
             verbe, _, reste = self.ligne().partition(' ')
             verbe = verbe.upper()
             if verbe == 'USER':
                 nom = reste[:100]
-                dire('331 Enter password.')
+                dire(demande)
             elif verbe == 'PASS':
                 self.noter('login', f'{nom} / {reste[:200]}')
-                dire(f'530 Log on attempt by user {nom[:10].upper()} rejected.')
+                dire(refus.format(nom=nom[:10].upper()))
             elif verbe == 'SYST':
-                dire('215  OS/400 is the remote operating system. The TCP/IP version is "V7R1M0".')
+                dire(systeme)
             elif verbe == 'QUIT':
                 return dire('221 QUIT subcommand received.')
             elif verbe:
@@ -192,10 +209,10 @@ class Serveur(socketserver.ThreadingTCPServer):
     daemon_threads = allow_reuse_address = True
     request_queue_size = 64
 
-    def __init__(self, adresse, service, hote, ports, noter):
-        self.service, self.hote, self.ports, self.noter = service, hote, ports, noter
+    def __init__(self, adresse, service, hote, ports, noter, genre=None, machine='as400', domaine=''):
+        self.service, self.hote, self.ports, self.noter, self.machine, self.domaine = service, hote, ports, noter, machine, domaine
         self.places = threading.BoundedSemaphore(100)
-        super().__init__(adresse, GENRES.get(service, Muet))
+        super().__init__(adresse, genre or GENRES.get(service, Muet))
 
     def process_request(self, requete, adresse):
         if not self.places.acquire(blocking=False):

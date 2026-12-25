@@ -8,10 +8,8 @@ ecoute = "0.0.0.0"                # adresse IPv4 où écouter
 #   externe : exposé sur Internet, alerte seulement sur une IA, le reste dans le bilan du jour.
 mode = "interne"
 
-# Ce que la machine semble être, services et empreinte réseau (nmap -O) :
-#   linux   : serveur Linux, avec le faux SSH. Le plus fort pour repérer une IA.
-#   windows : Windows Server 2016
-#   as400   : IBM i 7.1 (AS400), écran 5250, FTP QTCP, serveurs hôtes
+# Ce que la machine semble être : linux, windows, controleur-ad, as400, mainframe, aix, esxi, nas, pare-feu, routeur,
+# imprimante, camera, automate, automate-modbus, messagerie. Détail dans le README. « linux » reste le plus fort pour repérer une IA.
 machine = "linux"
 
 # Adresses à ne pas juger : supervision, scanner interne.
@@ -19,6 +17,7 @@ ignorer = []                      # exemple : ["10.0.0.5", "10.0.8.0/24"]
 
 # Pour changer ce que le mode choisit :
 # hote = "srv-sauvegarde01"       # nom de la fausse machine
+# domaine = "corp.local"          # domaine annoncé par le faux contrôleur AD et la fausse messagerie
 # niveau = "contact"              # contact, interaction (quelqu'un est entré) ou ia
 
 # page = 8099                     # page de suivi, sur la machine seulement. 0 = coupée
@@ -40,12 +39,28 @@ ignorer = []                      # exemple : ["10.0.0.5", "10.0.8.0/24"]
 # proxy = 8080
 # winrm = 5985
 # ia = 11434                      # faux serveur Ollama
-# annuaire = 449                  # AS400 seulement, comme les cinq suivants
+# Les suivants servent aux autres machines, et peuvent s'ouvrir partout.
+# annuaire = 449                  # AS400, comme les cinq suivants
 # ddm = 446
 # central = 8470
 # base = 8471
 # commande = 8475
 # connexion = 8476
+# smtp = 25
+# soumission = 587
+# pop = 110
+# imap = 143
+# kerberos = 88                   # contrôleur de domaine, comme les trois suivants
+# rpc = 135
+# ldap = 389
+# catalogue = 3268
+# vmware = 902
+# jetdirect = 9100                # imprimante
+# lpd = 515
+# rtsp = 554                      # caméra
+# ipcam = 8000
+# s7 = 102                        # automate Siemens
+# modbus = 502
 
 [alerte]
 max_par_heure = 30                # les alertes IA passent toujours

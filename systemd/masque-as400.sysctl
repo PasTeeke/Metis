@@ -1,4 +1,0 @@
-# Un IBM i ne propose ni SACK ni grande fenêtre. Horloge TCP sans décalage aléatoire.
-net.ipv4.tcp_sack = 0
-net.ipv4.tcp_rmem = 4096 65535 65535
-net.ipv4.tcp_timestamps = 2

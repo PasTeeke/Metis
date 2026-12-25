@@ -3,7 +3,9 @@ import ssl
 import subprocess
 import json, os, socket, struct, sys, tempfile, threading, time, unittest, urllib.error, urllib.request
 from pathlib import Path
+from unittest import mock
 sys.path.insert(0, str(Path(__file__).parent.parent))
+import appareils
 import as400
 import labyrinthe
 import masque
@@ -140,7 +142,7 @@ class As400(unittest.TestCase):
     def ouvrir(self, service):
         self.vus = []
         s = as400.Serveur(('127.0.0.1', 0), service, 'S10TEST', {'connexion': 8476}, lambda ip, *x: self.vus.append(x))
-        threading.Thread(target=s.serve_forever, daemon=True).start()
+        threading.Thread(target=s.serve_forever, args=(0.02,), daemon=True).start()
         self.addCleanup(s.server_close)
         self.addCleanup(s.shutdown)
         c = socket.create_connection(s.server_address, 3)
@@ -176,6 +178,112 @@ class As400(unittest.TestCase):
         c.sendall(trame + b'\xff\xef')
         self.assertIn('User QSECOFR does not exist', ecran())
         self.assertIn(('telnet', 'login', 'QSECOFR / SECRET'), self.vus)
+
+
+class Appareils(unittest.TestCase):
+    def ouvrir(self, machine, service):
+        self.vus = []
+        s = as400.Serveur(('127.0.0.1', 0), service, 'SRV-DC01', {}, lambda ip, *x: self.vus.append(x), appareils.genre(machine, service), machine, 'corp.local')
+        threading.Thread(target=s.serve_forever, args=(0.02,), daemon=True).start()
+        self.addCleanup(s.server_close)
+        self.addCleanup(s.shutdown)
+        c = socket.create_connection(s.server_address, 5)
+        self.addCleanup(c.close)
+        return c, c.makefile('rb')
+
+    def test_ldap(self):
+        c, f = self.ouvrir('controleur-ad', 'ldap')
+        c.sendall(bytes.fromhex('30840000002d02010763840000002404000a01000a0100020100020164010100870b6f626a656374436c617373308400000000'))    # sonde de nmap
+        recu = f.read(6)
+        recu += f.read(int.from_bytes(recu[2:6], 'big'))
+        self.assertRegex(recu, rb'(?s)^0\x84\0\0..\x02\x01.*dsServiceName1\x84\0\0\0.\x04.CN=NTDS\x20Settings,CN=SRV-DC01,.*DC=corp,DC=local0\x84\0')
+        f.read(22)
+        c.sendall(bytes.fromhex('30 14 020101 60 0f 020103 0405') + b'admin' + bytes.fromhex('8003') + b'abc')
+        entete = f.read(6)
+        self.assertIn(b'data 52e', f.read(int.from_bytes(entete[2:], 'big')))
+        self.assertIn(('ldap', 'login', 'admin / abc'), self.vus)
+
+    def test_kerberos(self):
+        c, f = self.ouvrir('controleur-ad', 'kerberos')
+        t = appareils.tlv
+        nom = lambda n: t(0x30, t(0xA0, b'\2\1\1'), t(0xA1, t(0x30, t(0x1B, n))))
+        corps = t(0x30, t(0xA0, b'\3\5\0\0\0\0\0'), t(0xA1, nom(b'jdupont')), t(0xA2, t(0x1B, b'CORP.LOCAL')), t(0xA3, nom(b'krbtgt')))
+        demande = t(0x6A, t(0x30, t(0xA1, b'\2\1\5'), t(0xA2, b'\2\1\x0a'), t(0xA4, corps)))
+        c.sendall(struct.pack('>I', len(demande)) + demande)
+        self.assertIn(bytes.fromhex('a603020106'), f.read(struct.unpack('>I', f.read(4))[0]))        # compte inconnu
+        self.assertIn(('kerberos', 'login', 'jdupont@CORP.LOCAL / Kerberos'), self.vus)
+
+    def test_s7(self):
+        c, f = self.ouvrir('automate', 's7')
+        lire = lambda: f.read(struct.unpack('>H', f.read(4)[2:])[0] - 4)
+        c.sendall(bytes.fromhex('0300001611e00000001400c1020100c2020102c0010a'))
+        self.assertEqual(lire()[1], 0xD0)
+        c.sendall(bytes.fromhex('0300002102f080320700000000000800080001120411440100ff09000400110001'))
+        self.assertIn(b'6ES7 315-2EH14-0AB0', lire())
+        c.sendall(bytes.fromhex('0300001002f0803201000000000001000029'))     # longueur fausse : ignoré sans planter
+        self.ouvrir('automate', 's7')
+
+    def test_modbus(self):
+        c, f = self.ouvrir('automate-modbus', 'modbus')
+        lecture = bytes.fromhex('000100000006010300000002')
+        c.sendall(lecture)
+        premier = f.read(13)
+        c.sendall(lecture)
+        self.assertEqual((premier[:9].hex(), f.read(13)), ('000100000007010304', premier))
+        c.sendall(bytes.fromhex('000200000006010600010005'))
+        f.read(12)
+        self.assertIn('ÉCRITURE', self.vus[-1][2])
+
+    def test_messagerie(self):
+        c, f = self.ouvrir('messagerie', 'smtp')
+        f.readline()
+        c.sendall(b'AUTH PLAIN AHBhdWwAc2VjcmV0\r\nRCPT TO:<x@y.fr>\r\n')
+        self.assertTrue(f.readline().startswith(b'535'))
+        self.assertTrue(f.readline().startswith(b'554'))        # jamais un relais ouvert
+        self.assertIn(('smtp', 'login', 'paul / secret'), self.vus)
+
+    def test_telnet_cr_lf(self):
+        c, f = self.ouvrir('routeur', 'telnet')
+        c.sendall(b'admin\r\ncisco\r\n')
+        self.assertIn(b'Login invalid', b''.join(f.readline() for _ in range(7)))
+        self.assertIn(('telnet', 'login', 'admin / cisco'), self.vus)
+
+    def test_octets_au_hasard(self):
+        """Un client qui envoie n'importe quoi ne fait planter aucun service."""
+        pannes, avant = [], as400.Base.handle
+        def handle(s):
+            try:
+                avant(s)
+            except Exception as err:
+                pannes.append(f'{type(s).__name__} : {err!r}')
+        with mock.patch.object(as400.Base, 'handle', handle):
+            for machine, m in P.MACHINES.items():
+                for service in m['leurres']['externe'].split():
+                    if service in appareils.SERVICES or service in m.get('propres', ()):
+                        adresse = self.ouvrir(machine, service)[0].getpeername()
+                        for brut in (b'\0' * 40, b'\x30\x05\x02\x01\x01\x60\x00', b'\x03\0\0\x0b\x02\xf0\x80\x32\1\0\0', b'\xff' * 9, b'A /\r\n\r\n' * 5):
+                            with socket.create_connection(adresse, 5) as c:
+                                c.sendall(brut)
+                                c.shutdown(socket.SHUT_WR)
+            time.sleep(1)
+        self.assertEqual(pannes, [])
+
+
+class Catalogue(unittest.TestCase):
+    def test_coherent(self):
+        for nom, m in P.MACHINES.items():
+            for mode in P.PROFILS:
+                for s in m['leurres'][mode].split():
+                    self.assertIn(s, P.PORTS, nom)
+            self.assertIn(m.get('masque', 'as400'), masque.PROFILS)
+            self.assertIn('web', m['leurres']['externe'])       # le test du jour passe par le site
+        self.assertFalse(set(appareils.SERVICES) - set(P.PORTS))
+
+    def test_regles_et_reglages(self):
+        self.assertIn('ip ttl set 255', masque.regles('cisco'))
+        self.assertNotIn('ip ttl', masque.regles('aix'))
+        self.assertIn('tcp_window_scaling = 0', masque.reglages('cisco'))
+        self.assertIn('tcp_rmem = 4096 65535 16777216', masque.reglages('esxi'))
 
 
 class Chaine(unittest.TestCase):

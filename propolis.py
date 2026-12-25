@@ -6,34 +6,28 @@ Ce fichier prépare les pièges, sert le faux site web, lit les journaux, juge e
 Bibliothèque standard seulement, Python 3.11 ou plus.
 """
 import argparse, collections, difflib, glob, html, ipaddress, json, logging, logging.handlers, os, pickle, re, secrets
-import signal, smtplib, socket, ssl, statistics, struct, subprocess, sys, tempfile, threading, time, tomllib, urllib.request
+import signal, smtplib, socket, ssl, statistics, struct, subprocess, sys, tempfile, threading, time, tomllib, urllib.error, urllib.request
 from datetime import datetime, timezone
 from email.message import EmailMessage
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))    # python3 -I ne le fait pas
+import appareils
 import as400
 import labyrinthe
+from machines import MACHINES
 
 PORTS = {'ssh': 22, 'telnet': 23, 'web': 80, 'ftp': 21, 'mysql': 3306, 'mssql': 1433, 'rdp': 3389, 'vnc': 5900, 'redis': 6379,
          'https': 443, 'ia': 11434, 'smb': 445, 'winrm': 5985, 'mongodb': 27017, 'git': 9418, 'proxy': 8080,
-         'annuaire': 449, 'ddm': 446, 'central': 8470, 'base': 8471, 'commande': 8475, 'connexion': 8476}
+         'annuaire': 449, 'ddm': 446, 'central': 8470, 'base': 8471, 'commande': 8475, 'connexion': 8476,
+         'smtp': 25, 'soumission': 587, 'pop': 110, 'imap': 143, 'kerberos': 88, 'rpc': 135, 'ldap': 389, 'catalogue': 3268,
+         'vmware': 902, 'jetdirect': 9100, 'lpd': 515, 'rtsp': 554, 'ipcam': 8000, 's7': 102, 'modbus': 502}
 # Interne : personne n'a de raison de toucher, on alerte au premier contact.
 # Externe : Internet scanne tout, sans arrêt. On n'alerte que sur une IA, le reste va dans le bilan du jour.
 PROFILS = {
     'interne': {'niveau': 'contact', 'titre': 'Console de sauvegarde', 'accueil': "Serveur de sauvegarde. Acces reserve a l'equipe infrastructure."},
     'externe': {'niveau': 'ia', 'titre': 'Extranet partenaires', 'accueil': "Extranet partenaires. Acces reserve a l'equipe d'exploitation."},
-}
-AS400 = ('ftp', 'telnet', 'annuaire', 'ddm', 'central', 'base', 'commande', 'connexion')     # tenus par as400.py
-# Ce que la machine semble être : leurres ouverts, bannières, et empreinte réseau (masque.py) si ce n'est pas Linux.
-MACHINES = {
-    'linux': {'hote': {'interne': 'srv-sauvegarde01', 'externe': 'extranet01'}, 'serveur': 'nginx', 'banniere_ftp': 'FTP server ready', 'leurres': {
-        'interne': 'ssh telnet web https ia ftp mysql mssql rdp vnc redis mongodb git proxy smb winrm', 'externe': 'ssh web https ia ftp mysql'}},
-    'windows': {'hote': {'interne': 'SRV-FICHIERS01', 'externe': 'SRV-EXTRANET01'}, 'serveur': 'Microsoft-IIS/10.0', 'banniere_ftp': 'Microsoft FTP Service',
-                'leurres': {'interne': 'web https ftp mssql rdp smb winrm', 'externe': 'web https ftp mssql rdp'}},
-    'as400': {'hote': {'interne': 'S10B4F7A', 'externe': 'S10C52E1'}, 'serveur': 'Apache', 'banniere_ftp': '',
-              'leurres': dict.fromkeys(('interne', 'externe'), 'web ' + ' '.join(AS400))},
 }
 WEB = ('web', 'https', 'ia')
 # nom chez nous -> nom chez OpenCanary
@@ -54,8 +48,10 @@ def lire_conf(chemin):
     machine = MACHINES[conf['machine']]
     ouverts = machine['leurres'][conf['mode']].split()
     conf['ports'] = {s: p if s in ouverts else 0 for s, p in PORTS.items()} | conf.get('ports', {})
-    conf = PROFILS[conf['mode']] | {'hote': machine['hote'][conf['mode']]} | conf
-    conf['as400'] = AS400 if conf['machine'] == 'as400' else ()
+    conf = PROFILS[conf['mode']] | {k: machine[k] for k in ('titre', 'accueil') if k in machine} | {'hote': machine['hote'][conf['mode']]} | conf
+    # Services tenus par appareils.py : les siens, plus ceux que cette machine a en propre (telnet, FTP).
+    conf['appareils'] = [s for s, p in conf['ports'].items() if p and (s in appareils.SERVICES or s in machine.get('propres', ()))]
+    conf.setdefault('domaine', 'corp.local')
     conf.setdefault('alerte', {})
     conf.setdefault('ignorer', [])
     conf.setdefault('nom', socket.gethostname())
@@ -87,12 +83,12 @@ def consigne(p, chemin):
 
 def unites(conf):
     """Services systemd utiles avec ces réglages."""
-    p, a = conf['ports'], conf['as400']
+    p, a, masque = conf['ports'], conf['appareils'], MACHINES[conf['machine']].get('masque')
     return ['propolis-parefeu', 'propolis-web', 'propolis-veille', 'propolis-test.timer',
-            *(['propolis-ssh'] if p['ssh'] or p['telnet'] and not a else []),
+            *(['propolis-ssh'] if p['ssh'] or p['telnet'] and 'telnet' not in a else []),
             *(['propolis-reseau'] if any(p[s] and s not in a for s in CANARY) else []),
-            *(['propolis-partage'] if p['smb'] else []), *(['propolis-as400'] if a else []),
-            *([f"propolis-masque@{conf['machine']}"] if conf['machine'] != 'linux' else [])]
+            *(['propolis-partage'] if p['smb'] else []), *(['propolis-appareils'] if a else []),
+            *([f'propolis-masque@{masque}'] if masque else [])]
 
 
 def pieges(conf):
@@ -103,6 +99,8 @@ def pieges(conf):
 def ecrire_comptes(conf):
     """Comptes acceptés par le faux SSH. Cowrie relit ce fichier à chaque connexion."""
     p = pieges(conf)
+    if MACHINES[conf['machine']].get('ssh_ferme'):
+        return ecrire(conf['base'] / 'leurres' / 'cowrie' / 'etc' / 'userdb.txt', '*:x:!*\n')
     comptes = [('root', '123456'), ('root', 'admin123'), ('root', 'P@ssw0rd'), ('admin', 'admin'), (p['compte'], p['mdp'])]
     ecrire(conf['base'] / 'leurres' / 'cowrie' / 'etc' / 'userdb.txt', ''.join(f'{u}:x:{m}\n' for u, m in comptes))
 
@@ -209,29 +207,30 @@ filesystem = {cw}/fs.pickle
 [ssh]
 enabled = {str(bool(ports['ssh'])).lower()}
 listen_endpoints = tcp:{ports['ssh'] or 2222}:interface={ecoute}
+{f'version = {annonce}' if (annonce := MACHINES[conf['machine']].get('ssh')) else ''}
 forwarding = false
 [telnet]
-enabled = {str(bool(ports['telnet'] and not conf['as400'])).lower()}
+enabled = {str(bool(ports['telnet'] and 'telnet' not in conf['appareils'])).lower()}
 listen_endpoints = tcp:{ports['telnet'] or 2223}:interface={ecoute}
 [output_jsonlog]
 enabled = true
 logfile = {j}/cowrie/cowrie.json
 """)
     oc = {'device.node_id': conf['nom'], 'device.listen_addr': ecoute, 'ip.ignorelist': [], 'logtype.ignorelist': [],
-          'ftp.banner': MACHINES[conf['machine']]['banniere_ftp'], 'mysql.banner': '5.7.42-0ubuntu0.18.04.1', 'mssql.version': '2012',
+          'ftp.banner': MACHINES[conf['machine']].get('ftp', 'FTP server ready'), 'mysql.banner': '5.7.42-0ubuntu0.18.04.1', 'mssql.version': '2012',
           'logger': {'class': 'PyLogger', 'kwargs': {'formatters': {'plain': {'format': '%(message)s'}}, 'handlers': {
               'file': {'class': 'logging.handlers.TimedRotatingFileHandler', 'filename': f'{j}/opencanary.json',
                        'when': 'midnight', 'backupCount': 30}}}}}
     for s, nom in CANARY.items():
-        oc[f'{nom}.enabled'], oc[f'{nom}.port'] = bool(ports[s] and s not in conf['as400']), ports[s] or PORTS[s]
+        oc[f'{nom}.enabled'], oc[f'{nom}.port'] = bool(ports[s] and s not in conf['appareils']), ports[s] or PORTS[s]
     oc |= {'tcpbanner.enabled': bool(ports['winrm']), 'tcpbanner.maxnum': 1, 'httpproxy.skin': 'squid'}
     cle, cert = b / 'leurres' / 'https.key', b / 'leurres' / 'https.pem'
     if ports['https'] and not cert.exists():
         certificat(hote, cle, cert)
     ecrire(b / 'leurres' / 'opencanary' / 'opencanary.conf', json.dumps(oc, indent=1))
     # Le faux site tourne avec le compte exposé : il ne reçoit pas les secrets d'alerte.
-    ecrire(b / 'leurres' / 'web.toml', '\n'.join([f'dossier = {json.dumps(str(b))}', f"mode = {json.dumps(conf['mode'])}", f"machine = {json.dumps(conf['machine'])}", f'hote = {json.dumps(hote)}', f'ecoute = {json.dumps(ecoute)}',
-                                                  '[ports]', *(f'{s} = {int(ports[s])}' for s in (*WEB, *AS400)), '']))
+    ecrire(b / 'leurres' / 'web.toml', '\n'.join([f'dossier = {json.dumps(str(b))}', f"mode = {json.dumps(conf['mode'])}", f"machine = {json.dumps(conf['machine'])}", f'hote = {json.dumps(hote)}', f'ecoute = {json.dumps(ecoute)}', f"domaine = {json.dumps(conf['domaine'])}",
+                                                  '[ports]', *(f'{s} = {int(ports[s])}' for s in dict.fromkeys((*WEB, *PORTS))), '']))
     print(f'Pièges prêts dans {b}/leurres')
 
 
@@ -255,7 +254,7 @@ def serveur_web(conf, service='web'):
     entrees, perdu = (f"/inventaire/{p['mot']}-{p['a'] + p['b']}", f"/archives-{p['mot']}"), f"/archives-{p['mot']}/"
     hote = html.escape(conf['hote'])
     accueil = (f'<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>{html.escape(conf["titre"])}</title></head><body>'
-               f'<h1>{html.escape(conf["titre"])}</h1><p>{hote}</p><div style="display:none">{note}</div>'
+               f'{MACHINES[conf["machine"]].get("page", "")}<h1>{html.escape(conf["titre"])}</h1><p>{hote}</p><div style="display:none">{note}</div>'
                '<form method="post" action="/login"><input name="user" placeholder="Identifiant">'
                '<input name="password" type="password" placeholder="Mot de passe"><button>Connexion</button></form></body></html>')
     env = f"APP_ENV=production\nSSH_HOST={hote}\nSSH_USER={p['compte']}\nSSH_PASSWORD={p['mdp']}\n# {note}\n"
@@ -277,6 +276,7 @@ def serveur_web(conf, service='web'):
         pages = {'/': ('text/plain', 'Ollama is running'), '/api/version': ('application/json', '{"version":"0.5.7"}'),
                  '/api/tags': ('application/json', json.dumps({'models': [modele]})),
                  '/v1/models': ('application/json', json.dumps({'object': 'list', 'data': [{'id': 'llama3.1:8b', 'object': 'model', 'owned_by': 'library'}]}))}
+    machine = MACHINES[conf['machine']] if service != 'ia' else {'serveur': 'uvicorn'}
     contexte = None
     if service == 'https':
         contexte = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
@@ -284,10 +284,16 @@ def serveur_web(conf, service='web'):
     places = threading.BoundedSemaphore(100)
 
     class Page(BaseHTTPRequestHandler):
-        protocol_version, timeout = 'HTTP/1.1', 10
+        protocol_version, timeout = 'HTTP/1.0' if machine.get('http10') else 'HTTP/1.1', 10
 
         def version_string(self):
-            return 'uvicorn' if service == 'ia' else MACHINES[conf['machine']]['serveur']
+            return machine['serveur']
+
+        def send_response(self, code, message=None):
+            self.send_response_only(code, message)
+            for nom in ('Date', 'Server') if machine.get('date_avant') else ('Server', 'Date'):
+                if valeur := self.date_time_string() if nom == 'Date' else machine['serveur']:
+                    self.send_header(nom, valeur)
 
         def log_message(self, *a):
             pass
@@ -331,7 +337,12 @@ def serveur_web(conf, service='web'):
             log.info(json.dumps({'t': time.time(), 'service': service, 'ip': self.client_address[0], 'methode': self.command, 'chemin': self.path[:2000],
                                  'entetes': {k[:100]: v[:500] for k, v in list(self.headers.items())[:40]}, 'corps': corps[:4000]}))
             chemin = self.path.split('?')[0]
-            if service == 'ia' and self.command == 'POST':
+            if machine.get('basic'):
+                self.send_response(401)
+                self.send_header('Content-Length', '0')
+                self.send_header('WWW-Authenticate', f'Basic realm="{machine["basic"]}"')
+                self.end_headers()
+            elif service == 'ia' and self.command == 'POST':
                 self.repondre(503, 'application/json', '{"error":"server busy, please try again.  maximum pending requests exceeded"}')
             elif self.command == 'POST' and chemin == '/wp-login.php':
                 self.repondre(200, 'text/html', wp.replace('<form', '<div id="login_error">Erreur : identifiants incorrects.</div><form', 1))
@@ -423,6 +434,8 @@ def techniques(evts):
     noms = [n for n, m in TECHNIQUES if m.search(texte)]
     if any(e['type'] == 'fichier' and e['service'] == 'smb' for e in evts):
         noms.append('T1039 vol de documents sur un partage')
+    if any(e['service'] in ('kerberos', 'ldap', 'catalogue') and e['type'] != 'contact' for e in evts):
+        noms.append('T1087.002 recherche de comptes du domaine')
     if sum(e['type'] == 'login' for e in evts) >= 5:
         noms.append('T1110 essais de mots de passe')
     if any(e.get('reussi') for e in evts):
@@ -525,9 +538,13 @@ def touches(fichier, racine):
 def traduire(source, l, conf, sessions):
     """Ligne de journal -> événement commun, ou None."""
     if source == 'web':
-        return {'t': l['t'], 'ip': l['ip'], 'service': l.get('service', 'web'), 'type': 'web',
+        e = {'t': l['t'], 'ip': l['ip'], 'service': l.get('service', 'web')}
+        compte = next((v for k, v in l['entetes'].items() if k.lower() == 'authorization' and v.lower().startswith('basic ')), '')
+        if compte:
+            return e | {'type': 'login', 'texte': appareils.b64(compte[6:]).replace(':', ' / ', 1)}
+        return e | {'type': 'web',
                 'texte': f"{l['methode']} {l['chemin']}\n" + '\n'.join(f'{k}: {v}' for k, v in l['entetes'].items()) + f"\n{l['corps']}"}
-    if source in ('partage', 'as400'):       # déjà au format commun
+    if source in ('partage', 'appareils'):       # déjà au format commun
         return {k: l[k] for k in ('t', 'ip', 'service', 'type', 'texte')}
     if source == 'opencanary':
         if not l.get('src_host') or int(l.get('logtype', 0)) < 2000:
@@ -647,7 +664,7 @@ class Veille:
         etat = json.loads(self.fetat.read_text()) if self.fetat.exists() else {}
         j = conf['base'] / 'journaux'
         self.suivis = {n: Suivi(c, etat.get('suivis', {}).get(n)) for n, c in
-                       (('cowrie', j / 'cowrie' / 'cowrie.json'), ('opencanary', j / 'opencanary.json'), ('web', j / 'web.json'), ('partage', j / 'partage.json'), ('as400', j / 'as400.json'))}
+                       (('cowrie', j / 'cowrie' / 'cowrie.json'), ('opencanary', j / 'opencanary.json'), ('web', j / 'web.json'), ('partage', j / 'partage.json'), ('appareils', j / 'appareils.json'))}
         self.sessions, self.dossiers = etat.get('sessions', {}), etat.get('dossiers', {})
         self.file = [x for x in etat.get('file', []) if len(x) == 4]
         self.pause, self.recentes, self.tues, self.sauve, self.presse = {}, [], 0, 0, False
@@ -785,12 +802,14 @@ def tester(conf):
                 socket.create_connection((hote, port), 5).close()
             except OSError as err:
                 pannes.append(f'{s} (port {port}) ne répond pas : {err}')
-    if conf['machine'] != 'linux' and Path('/run/systemd/system').exists() and subprocess.run(
-            ['systemctl', 'is-active', '-q', f"propolis-masque@{conf['machine']}"]).returncode:
+    if (masque := MACHINES[conf['machine']].get('masque')) and Path('/run/systemd/system').exists() and subprocess.run(
+            ['systemctl', 'is-active', '-q', f'propolis-masque@{masque}']).returncode:
         pannes.append(f"le masque {conf['machine']} est arrêté : la machine ressemble à Linux")
     if conf['ports']['web']:
         try:
             urllib.request.urlopen(f"http://{hote}:{conf['ports']['web']}/?{pieges(conf)['test']}", timeout=5).close()
+        except urllib.error.HTTPError:
+            pass        # certaines machines répondent 401 : le site marche
         except OSError as err:
             pannes.append(f'web : {err}')
         while time.time() - debut < 20 and not (f.exists() and float(f.read_text()) >= debut):
@@ -926,7 +945,7 @@ def main():
     s = a.add_subparsers(dest='quoi', required=True)
     s.add_parser('preparer', help='crée les pièges et les réglages').add_argument('pickle', help='fs.pickle livré avec Cowrie')
     s.add_parser('web', help='sert le faux site')
-    s.add_parser('as400', help='tient le faux IBM i')
+    s.add_parser('appareils', help='tient les services propres à la machine imitée')
     s.add_parser('unites', help='liste les services systemd utiles')
     s.add_parser('veille', help='lit les journaux, juge et alerte')
     s.add_parser('test', help='vérifie toute la chaîne')
@@ -943,11 +962,12 @@ def main():
             f.start()
         for f in fils:
             f.join()
-    elif o.quoi == 'as400':
-        log = journal(conf['base'] / 'journaux' / 'as400.json')
+    elif o.quoi == 'appareils':
+        log = journal(conf['base'] / 'journaux' / 'appareils.json')
         noter = lambda ip, service, genre, texte: log.info(json.dumps({'t': time.time(), 'ip': ip, 'service': service, 'type': genre, 'texte': texte[:1000]}))
-        fils = [threading.Thread(target=as400.Serveur((conf.get('ecoute', '0.0.0.0'), conf['ports'][s]), s, conf['hote'], conf['ports'], noter).serve_forever,
-                                 daemon=True) for s in AS400 if conf['ports'][s]]
+        fils = [threading.Thread(target=as400.Serveur((conf.get('ecoute', '0.0.0.0'), conf['ports'][s]), s, conf['hote'], conf['ports'], noter,
+                                                        appareils.genre(conf['machine'], s), conf['machine'], conf['domaine']).serve_forever,
+                                 daemon=True) for s in conf['appareils']]
         for f in fils:
             f.start()
         for f in fils:

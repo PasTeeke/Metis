@@ -1,6 +1,6 @@
 #!/bin/bash
 # Essai réel sur une machine JETABLE avec systemd : installe, visite, vérifie les trois canaux, désinstalle.
-# Usage : sudo tests/installation.sh interne|externe [linux|windows|as400]     (nmap requis pour windows et as400)
+# Usage : sudo tests/installation.sh interne|externe [machine]     (nmap requis, sauf pour linux)
 set -euo pipefail
 MACHINE=${2:-linux}
 cd "$(dirname "$0")/.."
@@ -12,8 +12,8 @@ attendre() { for _ in $(seq 40); do grep -q -- "$1" $R && return 0; sleep 0.5; d
 ./install.sh "$1" "$MACHINE"
 sed -i 's#^webhook = ""#webhook = "http://127.0.0.1:9099/"\nsmtp = "127.0.0.1"\nsmtp_port = 9025\nstarttls = false\nde = "a@exemple.fr"\nvers = "b@exemple.fr"\nsyslog = "127.0.0.1:9514"#' /etc/propolis.toml
 # La machine de GitHub occupe parfois le port 443.
-[ $MACHINE = as400 ] || sed -i 's/^# https = 443/https = 8443/' /etc/propolis.toml
-[ $MACHINE != linux ] || sed -i 's/^# ssh = 22/ssh = 2222/' /etc/propolis.toml
+case $MACHINE in linux|windows|messagerie|nas|esxi|pare-feu) sed -i 's/^# https = 443/https = 8443/' /etc/propolis.toml ;; esac
+case $MACHINE in linux|messagerie|nas|esxi|pare-feu|routeur|aix) sed -i 's/^# ssh = 22/ssh = 2222/' /etc/propolis.toml ;; esac
 ./install.sh
 for c in WEBHOOK MAIL SYSLOG; do attendre "$c.*"; done
 attendre "test du jour OK"
@@ -21,7 +21,7 @@ attendre "test du jour OK"
 echo "== services"; systemctl is-active $(python3 -I /opt/propolis/propolis.py unites)
 echo "== visite depuis une autre adresse"
 curl -s --interface 127.0.0.9 -A 'norma/0.4' http://127.0.0.1/ >/dev/null
-curl -s --interface 127.0.0.9 http://127.0.0.1/.env | grep -q SSH_PASSWORD
+[ $MACHINE = routeur ] || curl -s --interface 127.0.0.9 http://127.0.0.1/.env | grep -q SSH_PASSWORD
 if [ $MACHINE = linux ]; then curl -sk --interface 127.0.0.9 https://127.0.0.1:8443/ -o /dev/null; curl -s --interface 127.0.0.9 http://127.0.0.1:11434/api/tags | grep -q llama; fi
 attendre "outil possible : ARTEX"
 
@@ -36,9 +36,14 @@ if [ $MACHINE != linux ]; then
     ip netns add scan; ip link add vh type veth peer name vs netns scan
     ip addr add 10.77.0.1/24 dev vh; ip link set vh up
     ip -n scan addr add 10.77.0.2/24 dev vs; ip -n scan link set vs up
-    ip netns exec scan nmap -n -Pn -sV -O --osscan-guess -p 1,21,23,80,449 10.77.0.1 | tee /tmp/nmap.txt
+    PORTS=$(python3 -I -c "import sys; sys.path.insert(0, '/opt/propolis'); import propolis; print(*(p for p in propolis.lire_conf('/etc/propolis.toml')['ports'].values() if p), sep=',')")
+    ip netns exec scan nmap -n -Pn -sV -O --osscan-guess -p "1,$PORTS" 10.77.0.1 | tee /tmp/nmap.txt
     case $MACHINE in
         as400) grep -q 'IBM OS/400 FTPd' /tmp/nmap.txt; grep -q 'IBM OS/400 telnetd' /tmp/nmap.txt; grep -qE '(OS details|OS guesses): IBM (i|OS/400)' /tmp/nmap.txt ;;
+        controleur-ad) grep -q 'Active Directory LDAP' /tmp/nmap.txt; grep -q 'Windows Kerberos' /tmp/nmap.txt; grep -qE '(OS details|OS guesses): Microsoft Windows' /tmp/nmap.txt ;;
+        routeur) grep -q 'Cisco router telnetd' /tmp/nmap.txt; grep -qE '(OS details|OS guesses): Cisco' /tmp/nmap.txt ;;
+        mainframe) grep -q 'IBM OS/390 ftpd' /tmp/nmap.txt; grep -qE '(OS details|OS guesses): IBM z/OS' /tmp/nmap.txt ;;
+        messagerie) grep -q 'Postfix smtpd' /tmp/nmap.txt; grep -q 'Dovecot imapd' /tmp/nmap.txt ;;
         windows) grep -qE '(OS details|OS guesses): Microsoft Windows' /tmp/nmap.txt ;;
     esac
     ip netns del scan
@@ -49,7 +54,7 @@ if setpriv --reuid=propolis-leurre --regid=propolis-leurre --init-groups python3
 
 echo "== page de suivi"; curl -sf http://127.0.0.1:8099/ | grep -q 127.0.0.9
 echo "== une panne se voit"
-P=propolis-reseau; [ $MACHINE = linux ] || P=propolis-masque@$MACHINE
+P=$(python3 -I /opt/propolis/propolis.py unites | grep propolis-masque || echo propolis-web)
 systemctl stop $P; systemctl start propolis-test && { echo "panne non vue"; exit 1; } || true
 attendre "PANNE"
 echo "== redémarrage"; systemctl start $P; systemctl restart propolis-veille propolis-web; sleep 6; systemctl start propolis-test

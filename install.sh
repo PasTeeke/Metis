@@ -9,8 +9,10 @@ command -v nft >/dev/null || { echo "nftables manque : apt install nftables"; ex
 python3 -c 'import ensurepip' 2>/dev/null || { echo "venv manque : apt install python3-venv"; exit 1; }
 
 if [ ! -f /etc/propolis.toml ]; then
-    case "${1:-}" in interne|externe) ;; *) echo "Usage : sudo ./install.sh interne|externe [linux|windows|as400]"; exit 1 ;; esac
-    case "${2:-linux}" in linux|windows|as400) ;; *) echo "Machine inconnue : $2 (linux, windows ou as400)"; exit 1 ;; esac
+    MACHINES=$(python3 -B -c 'import machines; print(*machines.MACHINES)')
+    case "${1:-}" in interne|externe) ;; *) echo "Usage : sudo ./install.sh interne|externe [machine]
+Machines : $MACHINES"; exit 1 ;; esac
+    case " $MACHINES " in *" ${2:-linux} "*) ;; *) echo "Machine inconnue : $2. Au choix : $MACHINES"; exit 1 ;; esac
     install -m 640 propolis.exemple.toml /etc/propolis.toml
     sed -i "s/^mode = .*/mode = \"$1\"/; s/^machine = .*/machine = \"${2:-linux}\"/" /etc/propolis.toml
     echo "Réglages créés : /etc/propolis.toml. Règle l'alerte et les ports, puis relance install.sh."
@@ -66,13 +68,13 @@ if [ $SYSTEMD = 1 ]; then
     # Repartir propre si le mode ou la machine a changé.
     for u in /etc/systemd/system/*.wants/propolis-*; do [ ! -e "$u" ] || systemctl disable -q "$(basename "$u")"; done
     nft delete table inet propolis_masque 2>/dev/null || true
-    MACHINE=$(python3 -I -c "import tomllib; print(tomllib.load(open('/etc/propolis.toml','rb')).get('machine','linux'))")
+    mapfile -t UNITES < <(python3 -I /opt/propolis/propolis.py unites)
+    MASQUE=$(printf '%s\n' "${UNITES[@]}" | sed -n 's/^propolis-masque@//p')
     rm -f /etc/sysctl.d/90-propolis.conf
-    if [ "$MACHINE" != linux ]; then
-        cp "systemd/masque-$MACHINE.sysctl" /etc/sysctl.d/90-propolis.conf
+    if [ -n "$MASQUE" ]; then
+        python3 -I /opt/propolis/masque.py "$MASQUE" sysctl > /etc/sysctl.d/90-propolis.conf
         sysctl -q -p /etc/sysctl.d/90-propolis.conf
     fi
-    mapfile -t UNITES < <(python3 -I /opt/propolis/propolis.py unites)
     systemctl enable -q --now "${UNITES[@]}"
     sleep 8
     systemctl start propolis-test || { journalctl -u propolis-test -n 20 --no-pager; exit 1; }

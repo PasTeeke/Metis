@@ -20,7 +20,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        cas: [interne linux, externe linux, interne windows, externe as400]
+        cas: [interne linux, externe linux, interne controleur-ad, externe as400, externe routeur, externe messagerie]
     steps:
       - uses: actions/checkout@v4
       - run: sudo apt-get update -q && sudo apt-get install -y -q nmap smbclient

@@ -5,7 +5,7 @@ Wants=network-online.target
 
 [Service]
 DynamicUser=yes
-ExecStartPre=+/usr/sbin/nft -f /opt/propolis/systemd/masque-%i.nft
+ExecStartPre=+/bin/sh -c '/usr/bin/python3 -I /opt/propolis/masque.py %i nft | /usr/sbin/nft -f -'
 ExecStart=/usr/bin/python3 -I /opt/propolis/masque.py %i
 ExecStopPost=+-/usr/sbin/nft delete table inet propolis_masque
 Restart=always

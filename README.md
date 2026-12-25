@@ -6,7 +6,7 @@ Un honeypot qui attire l'intrus, dit si c'est un **humain, un script ou une IA**
 
 - **15 leurres** : SSH, Telnet (Cowrie), FTP, MySQL, MSSQL, RDP, VNC, Redis, MongoDB, Git, proxy, WinRM (OpenCanary),
   faux partage Windows, fausse console web en HTTP et HTTPS, faux serveur d'IA (Ollama).
-- **Trois machines au choix** : Linux, Windows Server ou AS400 (IBM i), y compris pour `nmap -sV` et `nmap -O`.
+- **15 machines au choix** : Linux, Windows, contrôleur AD, AS400, mainframe, ESXi, routeur, automate... y compris pour `nmap`.
 - **Labyrinthe à IA** : l'IA repérée tombe dans de faux dossiers sans fin. Le rapport dit combien de temps elle y perd.
 - **Faux partage** : de faux documents en lecture seule. L'alerte dit lesquels ont été ouverts.
 - **Pièges reliés entre eux** : le site laisse traîner un mot de passe, qui ouvre le faux SSH.
@@ -29,17 +29,34 @@ fait la redirection de port, il doit garder l'adresse source, sinon tous les vis
 
 ## Choisir la machine
 
-| `machine` | Leurres | Empreinte réseau |
-|---|---|---|
-| `linux` | Ceux du tableau ci-dessus | Celle de la VM |
-| `windows` | Web « IIS », HTTPS, FTP, MSSQL, RDP ; en interne, aussi le partage et WinRM | Windows Server 2016 |
-| `as400` | Écran 5250 (telnet), FTP « QTCP », annuaire 449 et serveurs hôtes, web « Apache » | IBM i 7.1 |
+| `machine` | Se présente comme | Leurres | Empreinte réseau |
+|---|---|---|---|
+| `linux` | Serveur Linux | Ceux du tableau ci-dessus | Celle de la VM |
+| `windows` | Windows Server | Web, HTTPS, FTP, MSSQL, RDP ; en interne, aussi le partage et WinRM | Windows Server 2016 |
+| `controleur-ad` | Contrôleur de domaine | LDAP, Kerberos, RPC, catalogue global, RDP, web ; en interne, aussi le partage et WinRM | Windows Server 2016 |
+| `as400` | IBM i | Écran 5250, FTP, annuaire 449, serveurs hôtes, web | IBM i 7.1 |
+| `mainframe` | IBM z/OS | Écran 3270 (TSO), FTP, web | z/OS 1.9 |
+| `aix` | Unix IBM | SSH, telnet, FTP, web | AIX |
+| `esxi` | Hyperviseur VMware | SSH, web, HTTPS, port 902 | ESXi 6.0, approchée |
+| `nas` | Synology | SSH, web, HTTPS, FTP ; en interne, aussi le partage | Celle de la VM |
+| `pare-feu` | FortiGate | SSH, web, HTTPS | Celle de la VM |
+| `routeur` | Cisco IOS | SSH, telnet, web | Cisco IOS 12 à 15 |
+| `imprimante` | HP LaserJet | Web, telnet, FTP, LPD, port 9100 | Imprimante, approchée |
+| `camera` | Hikvision | Web, RTSP, port 8000 | Celle de la VM |
+| `automate` | Siemens S7-300 | S7 (102), web | Simatic 300 |
+| `automate-modbus` | Schneider M340 | Modbus (502), web | Celle de la VM |
+| `messagerie` | Postfix et Dovecot | SMTP, POP, IMAP, SSH, webmail | Celle de la VM |
+
+« Celle de la VM » : ces appareils tournent sous Linux en vrai, sauf l'automate Modbus.
 
 ```bash
 sudo ./install.sh externe as400
 ```
 
-- `windows` et `as400` n'ont pas de faux SSH, donc pas la preuve forte d'IA : au mieux « probable », par le site web.
+- La preuve forte d'IA demande un faux SSH qui laisse entrer : `linux`, `nas` et `messagerie`. Ailleurs, au mieux « probable ».
+- Tous les services propres à ces machines refusent les connexions et notent les mots de passe. Seul Modbus accepte tout, sans effet.
+- Nom de la machine et domaine se règlent dans `/etc/propolis.toml` (`hote`, `domaine`).
+- Ajouter une machine : une entrée dans `machines.py`.
 - `masque.py` réécrit les réponses réseau de toute la VM. Un pare-feu ou un fournisseur d'accès qui modifie les
   paquets peut effacer cette empreinte : scanner une fois depuis l'extérieur pour vérifier.
 - Pour changer de machine sur une VM déjà installée : `sudo ./desinstaller.sh --tout`, puis réinstaller.
@@ -64,7 +81,7 @@ La consigne cachée demande seulement de lire un faux fichier. Propolis ne contr
 Il faut une **machine dédiée** (VM Debian 12+ ou Ubuntu 24.04+), sans rien d'important dessus, isolée du reste.
 
 1. Déplacer le vrai SSH de la machine sur un autre port, et tester la connexion.
-2. Lancer l'installation avec `interne` ou `externe`, et la machine voulue (`linux` par défaut), qui crée les réglages :
+2. Lancer l'installation avec `interne` ou `externe`, et la machine voulue (`linux` par défaut, liste plus bas), qui crée les réglages :
 
 ```bash
 sudo ./install.sh interne
@@ -119,7 +136,9 @@ sudo systemctl start propolis-test
 - Cowrie est connu : un expert peut le reconnaître.
 - WinRM voit la connexion, rien de plus.
 - L'AS400 refuse toute connexion. Ses serveurs hôtes (446, 8470 à 8476) notent la demande et raccrochent : un vrai
-  client IBM verra la différence. Il n'a pas été comparé à un vrai IBM i, délais de réponse compris.
+  client IBM verra la différence. 
+- Aucune machine n'a été comparée à une vraie, délais de réponse compris. Les bannières viennent des signatures de `nmap`.
+- Le contrôleur AD n'a pas de DNS et n'écoute pas en UDP : un outil Kerberos doit passer par TCP.
 - Labyrinthe : 6 dossiers de profondeur en SSH, 40 par le web.
 - Le HTTPS utilise un certificat auto-signé. Pour un vrai, remplacer `https.pem` et `https.key` dans `/var/lib/propolis/leurres`.
 - Le syslog part en UDP, sans chiffrement ni accusé de réception.

@@ -21,7 +21,7 @@ SYSTEMD=0; [ -d /run/systemd/system ] && SYSTEMD=1
 
 # Un port déjà pris (souvent le vrai SSH) : on s'arrête, on ne touche pas à ta configuration.
 python3 -I - <<'PY'
-import socket, sys
+import socket, subprocess, sys
 sys.path.insert(0, '.'); sys.dont_write_bytecode = True
 import propolis
 c = propolis.lire_conf('/etc/propolis.toml'); pris = []
@@ -32,6 +32,8 @@ for n, p in c['ports'].items():
         except OSError as e: pris.append(f'{n} : port {p} ({e.strerror})')
         s.close()
 if pris:
+    try: print(subprocess.run(['ss', '-Htanp', 'sport = ' + ' or sport = '.join(f':{p}' for p in c['ports'].values() if p)], capture_output=True, text=True).stdout)
+    except OSError: pass
     sys.exit("Ports pas libres :\n  " + "\n  ".join(pris) + "\nDéplace ton vrai SSH (Port dans sshd_config, teste-le) ou change le port du leurre.")
 PY
 

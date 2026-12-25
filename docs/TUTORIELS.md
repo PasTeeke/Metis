@@ -12,14 +12,10 @@ Les adresses sont des exemples : `10.0.20.15` pour l'interne, `10.0.90.10` pour 
 
 ## 1. Premier honeypot interne
 
-**Étape A. Créer la VM** dans votre hyperviseur (VMware, Hyper-V, Proxmox...) :
+**Il faut** : une VM dédiée, Debian 12+ ou Ubuntu 24.04+, joignable en SSH, avec une IP fixe et une carte réseau en mode
+pont. En NAT, tous les visiteurs auraient la même adresse.
 
-- système Ubuntu Server 24.04 ou Debian 12, sans interface graphique, avec le serveur SSH coché à l'installation ;
-- 2 processeurs, 4 Go de mémoire, 20 Go de disque : un point de départ prudent, pas un minimum mesuré ;
-- carte réseau en mode **pont** (bridge), pas en NAT, sinon tous les visiteurs auront la même adresse ;
-- une IP fixe, et rien d'autre d'installé dessus.
-
-**Étape B. Copier Propolis.** Sur la page GitHub du dépôt : bouton **Code**, puis **Download ZIP**. Depuis votre poste
+**Étape 1. Copier Propolis.** Sur la page GitHub du dépôt : bouton **Code**, puis **Download ZIP**. Depuis votre poste
 (PowerShell ou terminal), dans le dossier du téléchargement :
 
 ```bash
@@ -38,19 +34,19 @@ sudo apt install -y unzip && unzip Propolis-main.zip && cd Propolis-main
 
 Toutes les commandes `./install.sh` se lancent depuis ce dossier.
 
-**Étape 1. Installer les paquets.**
+**Étape 2. Installer les paquets.**
 
 ```bash
 sudo apt install -y python3-venv nftables openssl
 ```
 
-**Étape 2. Créer les réglages.** Sans précision, la machine imitée est un contrôleur AD.
+**Étape 3. Créer les réglages.** Sans précision, la machine imitée est un contrôleur AD.
 
 ```bash
 sudo ./install.sh interne
 ```
 
-**Étape 3. Régler.**
+**Étape 4. Régler.**
 
 ```bash
 sudo nano /etc/propolis.toml
@@ -59,7 +55,7 @@ sudo nano /etc/propolis.toml
 Au minimum : un canal dans `[alerte]` ([tutoriel 2](#2-recevoir-les-alertes)), puis `hote` et `domaine` dans le style de
 l'entreprise, et l'adresse de vos scanners dans `ignorer`.
 
-**Étape 4. Installer.** La même commande, une deuxième fois :
+**Étape 5. Installer.** La même commande, une deuxième fois :
 
 ```bash
 sudo ./install.sh interne
@@ -67,10 +63,10 @@ sudo ./install.sh interne
 
 À la fin, « Propolis tourne » s'affiche et l'alerte « test du jour OK » arrive.
 
-**Étape 5. Toucher le leurre** depuis un autre poste, absent de `ignorer`. Dans un navigateur : `http://10.0.20.15`.
+**Étape 6. Toucher le leurre** depuis un autre poste, absent de `ignorer`. Dans un navigateur : `http://10.0.20.15`.
 Une alerte « Quelqu'un touche le honeypot » arrive en quelques secondes.
 
-**Étape 6. L'isoler.** Suivre [RESEAU.md](RESEAU.md) avant de le laisser tourner pour de bon.
+**Étape 7. L'isoler.** Suivre [RESEAU.md](RESEAU.md) avant de le laisser tourner pour de bon.
 
 ## 2. Recevoir les alertes
 

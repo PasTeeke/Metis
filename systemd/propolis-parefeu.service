@@ -1,0 +1,12 @@
+[Unit]
+Description=Propolis : interdit aux leurres d'ouvrir des connexions
+After=nftables.service ufw.service firewalld.service
+Before=propolis-ssh.service propolis-reseau.service propolis-web.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/nft -f /opt/propolis/systemd/propolis.nft
+
+[Install]
+WantedBy=multi-user.target

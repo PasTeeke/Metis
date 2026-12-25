@@ -1,0 +1,9 @@
+[Unit]
+Description=Propolis : test quotidien
+
+[Timer]
+OnCalendar=*-*-* 08:12
+Persistent=true
+
+[Install]
+WantedBy=timers.target

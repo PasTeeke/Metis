@@ -1,0 +1,9 @@
+[Unit]
+Description=Propolis : test quotidien de toute la chaîne
+
+[Service]
+Type=oneshot
+User=propolis
+# Un autre pare-feu a pu effacer notre règle : on la remet avant le test.
+ExecStartPre=+/usr/sbin/nft -f /opt/propolis/systemd/propolis.nft
+ExecStart=/usr/bin/python3 -I /opt/propolis/propolis.py test

@@ -1,0 +1,4 @@
+# Garde 30 jours : les journaux contiennent des adresses IP.
+e /var/lib/propolis/journaux/cowrie - - - 30d
+e /var/lib/propolis/journaux/etat/tty - - - 30d
+e /var/lib/propolis/journaux/etat/downloads - - - 30d

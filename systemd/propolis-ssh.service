@@ -1,0 +1,31 @@
+[Unit]
+Description=Propolis : faux SSH et Telnet (Cowrie)
+After=network-online.target propolis-parefeu.service
+Wants=network-online.target
+Requires=propolis-parefeu.service
+
+[Service]
+User=propolis-leurre
+UMask=0027
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+ReadWritePaths=/var/lib/propolis/journaux
+WorkingDirectory=/var/lib/propolis/leurres/cowrie
+Environment=PATH=/opt/propolis/cowrie/bin:/usr/bin:/bin
+ExecStart=/opt/propolis/cowrie/bin/python /opt/propolis/cowrie_propolis.py -n --pidfile= --umask=0027 --logger cowrie.python.logfile.stdoutLogger cowrie
+Restart=always
+RestartSec=5
+MemoryMax=512M
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+
+[Install]
+WantedBy=multi-user.target

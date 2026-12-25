@@ -1,0 +1,29 @@
+[Unit]
+Description=Propolis : faux site web
+After=network-online.target propolis-parefeu.service
+Wants=network-online.target
+Requires=propolis-parefeu.service
+
+[Service]
+User=propolis-leurre
+UMask=0027
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+ReadWritePaths=/var/lib/propolis/journaux
+ExecStart=/usr/bin/python3 -I /opt/propolis/propolis.py -c /var/lib/propolis/leurres/web.toml web
+Restart=always
+RestartSec=5
+MemoryMax=512M
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+
+[Install]
+WantedBy=multi-user.target

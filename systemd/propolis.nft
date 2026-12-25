@@ -1,0 +1,10 @@
+# Le compte des leurres peut répondre, jamais ouvrir une connexion : un pirate ne rebondit pas d'ici.
+table inet propolis
+delete table inet propolis
+table inet propolis {
+	chain sortie {
+		type filter hook output priority 0; policy accept;
+		meta skuid "propolis-leurre" ct state established,related accept
+		meta skuid "propolis-leurre" counter reject
+	}
+}

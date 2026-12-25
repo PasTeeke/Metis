@@ -1,0 +1,40 @@
+# Réglages de Propolis. Copié dans /etc/propolis.toml par install.sh.
+
+dossier = "/var/lib/propolis"
+nom = "propolis-1"                # nom affiché dans les alertes
+ecoute = "0.0.0.0"                # adresse IPv4 où écouter
+
+#   interne : dans le réseau de l'entreprise. Faux serveur de sauvegarde, tous les leurres,
+#             alerte dès le premier contact.
+#   externe : exposé sur Internet. Faux extranet, SSH + web + FTP + MySQL,
+#             alerte seulement sur une IA, le reste dans le bilan du jour.
+mode = "interne"
+
+# Adresses à ne pas juger : supervision, scanner interne.
+ignorer = []                      # exemple : ["10.0.0.5", "10.0.8.0/24"]
+
+# Pour changer ce que le mode choisit :
+# hote = "srv-sauvegarde01"       # nom de la fausse machine
+# niveau = "contact"              # contact, interaction (quelqu'un est entré) ou ia
+
+[ports]                           # 0 = service coupé
+# ssh = 22
+# telnet = 23
+# web = 80
+# ftp = 21
+# mysql = 3306
+# mssql = 1433
+# rdp = 3389
+# vnc = 5900
+# redis = 6379
+
+[alerte]
+max_par_heure = 30                # les alertes IA passent toujours
+webhook = ""                      # reçoit {"text": "..."} (Slack, Mattermost...)
+# smtp = "smtp.exemple.fr"
+# smtp_port = 587
+# starttls = true
+# smtp_utilisateur = "propolis"
+# smtp_mdp = ""
+# de = "propolis@exemple.fr"
+# vers = "admin@exemple.fr"

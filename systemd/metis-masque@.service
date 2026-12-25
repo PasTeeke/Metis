@@ -1,13 +1,13 @@
 [Unit]
-Description=Propolis : empreinte réseau %i
+Description=Mètis : empreinte réseau %i
 After=network-online.target nftables.service ufw.service firewalld.service
 Wants=network-online.target
 
 [Service]
 DynamicUser=yes
-ExecStartPre=+/bin/sh -c '/usr/bin/python3 -I /opt/propolis/masque.py %i nft | /usr/sbin/nft -f -'
-ExecStart=/usr/bin/python3 -I /opt/propolis/masque.py %i
-ExecStopPost=+-/usr/sbin/nft delete table inet propolis_masque
+ExecStartPre=+/bin/sh -c '/usr/bin/python3 -I /opt/metis/masque.py %i nft | /usr/sbin/nft -f -'
+ExecStart=/usr/bin/python3 -I /opt/metis/masque.py %i
+ExecStopPost=+-/usr/sbin/nft delete table inet metis_masque
 Restart=always
 RestartSec=5
 MemoryMax=256M

@@ -1,8 +1,8 @@
-# Mise en réseau de Propolis
+# Mise en réseau de Mètis
 
 Ce guide installe deux VM : un faux contrôleur AD en interne et un faux routeur en externe (les choix par défaut).
 Les adresses sont des exemples, à remplacer par les vôtres. Pour une autre machine, adapter la liste des ports
-(tableau du [README](../README.md) et section `[ports]` de `/etc/propolis.toml`).
+(tableau du [README](../README.md) et section `[ports]` de `/etc/metis.toml`).
 
 ## Le pare-feu en deux minutes
 
@@ -42,7 +42,7 @@ Le détail suit.
 
 - Une IP fixe par VM : une réservation DHCP suffit.
 - Une DMZ réservée à la VM externe : le pare-feu ne filtre pas entre deux machines du même réseau.
-- Pas d'IPv6 sur ces VM : Propolis écoute en IPv4 seulement.
+- Pas d'IPv6 sur ces VM : Mètis écoute en IPv4 seulement.
 
 ## 2. Règles de pare-feu
 
@@ -122,7 +122,7 @@ ssh -p 2200 admin@10.0.90.10
 ## 5. Cacher ce SSH aux autres
 
 Un OpenSSH sur le port 2200 trahit le leurre. Cette règle montre le port « fermé » à tous, sauf au réseau admin.
-À faire **avant** d'installer Propolis, et sans `ufw`.
+À faire **avant** d'installer Mètis, et sans `ufw`.
 
 ```bash
 sudo apt install -y python3-venv nftables openssl
@@ -148,21 +148,21 @@ sudo systemctl enable nftables && sudo systemctl restart nftables
 
 Tester à nouveau l'accès SSH.
 
-**Attention** : relancer `nftables` plus tard efface aussi les protections de Propolis. Dans ce cas, relancer
+**Attention** : relancer `nftables` plus tard efface aussi les protections de Mètis. Dans ce cas, relancer
 `sudo ./install.sh`.
 
 ## 6. Installer et régler
 
-Dans le dossier de Propolis, avec `interne` ou `externe` selon la VM :
+Dans le dossier de Mètis, avec `interne` ou `externe` selon la VM :
 
 ```bash
 sudo ./install.sh interne
 ```
 
-Dans `/etc/propolis.toml`, modifier ces lignes **là où elles sont déjà** (retirer le `#` devant `hote` et `domaine`) :
+Dans `/etc/metis.toml`, modifier ces lignes **là où elles sont déjà** (retirer le `#` devant `hote` et `domaine`) :
 
 ```toml
-nom = "propolis-interne"
+nom = "metis-interne"
 ignorer = ["10.0.20.5"]        # supervision, scanner
 hote = "SRV-DC03"              # dans le style des vrais noms
 domaine = "entreprise.local"   # interne seulement

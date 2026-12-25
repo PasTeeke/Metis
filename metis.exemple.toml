@@ -1,7 +1,7 @@
-# Réglages de Propolis. Copié dans /etc/propolis.toml par install.sh.
+# Réglages de Mètis. Copié dans /etc/metis.toml par install.sh.
 
-dossier = "/var/lib/propolis"
-nom = "propolis-1"                # nom affiché dans les alertes
+dossier = "/var/lib/metis"
+nom = "metis-1"                # nom affiché dans les alertes
 ecoute = "0.0.0.0"                # adresse IPv4 où écouter
 
 #   interne : dans le réseau de l'entreprise, alerte dès le premier contact.
@@ -71,12 +71,12 @@ webhook = ""                      # reçoit {"text": "..."} (Slack, Mattermost..
 # smtp = "smtp.exemple.fr"
 # smtp_port = 587
 # starttls = true
-# smtp_utilisateur = "propolis"
+# smtp_utilisateur = "metis"
 # smtp_mdp = ""
-# de = "propolis@exemple.fr"
+# de = "metis@exemple.fr"
 # vers = "admin@exemple.fr"
 
-# Vue commune : les autres Propolis à relire d'ici. Rempli par « relier.sh central », voir docs/TUTORIELS.md.
+# Vue commune : les autres Mètis à relire d'ici. Rempli par « relier.sh central », voir docs/TUTORIELS.md.
 [sondes]
 # externe = "10.0.90.10:2200"
 

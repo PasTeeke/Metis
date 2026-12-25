@@ -1,5 +1,5 @@
 [Unit]
-Description=Propolis : test quotidien
+Description=Mètis : test quotidien
 
 [Timer]
 OnCalendar=*-*-* 08:12

@@ -1,16 +1,16 @@
 [Unit]
-Description=Propolis : collecte des visites des autres Propolis
-After=network-online.target propolis-parefeu.service
+Description=Mètis : collecte des visites des autres Mètis
+After=network-online.target metis-parefeu.service
 Wants=network-online.target
 
 
 [Service]
 Type=oneshot
-User=propolis
+User=metis
 UMask=0027
 CapabilityBoundingSet=
-ReadWritePaths=/var/lib/propolis/veille -/var/lib/propolis-export
-ExecStart=/usr/bin/python3 -I /opt/propolis/propolis.py collecte
+ReadWritePaths=/var/lib/metis/veille -/var/lib/metis-export
+ExecStart=/usr/bin/python3 -I /opt/metis/metis.py collecte
 MemoryMax=512M
 NoNewPrivileges=yes
 ProtectSystem=strict

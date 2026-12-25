@@ -1,5 +1,5 @@
 #!/bin/bash
-# Installe Propolis sur une machine DÉDIÉE (Debian 12+, Ubuntu 24.04+). Relançable sans perdre les pièges.
+# Installe Mètis sur une machine DÉDIÉE (Debian 12+, Ubuntu 24.04+). Relançable sans perdre les pièges.
 set -euo pipefail
 cd "$(dirname "$0")"
 [ "$(id -u)" = 0 ] || { echo "À lancer en root."; exit 1; }
@@ -8,30 +8,30 @@ command -v openssl >/dev/null || { echo "openssl manque : apt install openssl"; 
 command -v nft >/dev/null || { echo "nftables manque : apt install nftables"; exit 1; }
 python3 -c 'import ensurepip' 2>/dev/null || { echo "venv manque : apt install python3-venv"; exit 1; }
 
-if [ ! -f /etc/propolis.toml ]; then
+if [ ! -f /etc/metis.toml ]; then
     MACHINES=$(python3 -B -c 'import machines; print(*machines.MACHINES)')
     case "${1:-}" in interne) MACHINE=${2:-controleur-ad} ;; externe) MACHINE=${2:-routeur} ;; *) echo "Usage : sudo ./install.sh interne|externe [machine]
 Machines : $MACHINES"; exit 1 ;; esac
     case " $MACHINES " in *" $MACHINE "*) ;; *) echo "Machine inconnue : $MACHINE. Au choix : $MACHINES"; exit 1 ;; esac
-    install -m 640 propolis.exemple.toml /etc/propolis.toml
-    sed -i "s/^mode = .*/mode = \"$1\"/; s/^machine = .*/machine = \"$MACHINE\"/" /etc/propolis.toml
-    echo "Réglages créés : /etc/propolis.toml ($1, $MACHINE). Règle l'alerte et les ports, puis relance install.sh."
+    install -m 640 metis.exemple.toml /etc/metis.toml
+    sed -i "s/^mode = .*/mode = \"$1\"/; s/^machine = .*/machine = \"$MACHINE\"/" /etc/metis.toml
+    echo "Réglages créés : /etc/metis.toml ($1, $MACHINE). Règle l'alerte et les ports, puis relance install.sh."
     exit 0
 fi
 
 SYSTEMD=0; [ -d /run/systemd/system ] && SYSTEMD=1
-[ $SYSTEMD = 0 ] || systemctl stop 'propolis-*' 2>/dev/null || true
+[ $SYSTEMD = 0 ] || systemctl stop 'metis-*' 2>/dev/null || true
 
 # Un port déjà pris (souvent le vrai SSH) : on s'arrête, on ne touche pas à ta configuration.
 python3 -I - <<'PY'
 import socket, subprocess, sys
 sys.path.insert(0, '.'); sys.dont_write_bytecode = True
-import propolis
-c = propolis.lire_conf('/etc/propolis.toml'); pris = []
+import metis
+c = metis.lire_conf('/etc/metis.toml'); pris = []
 for n, p in c['ports'].items():
     if p:
         s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        try: s.bind((propolis.ecoute(c, n), p))
+        try: s.bind((metis.ecoute(c, n), p))
         except OSError as e: pris.append(f'{n} : port {p} ({e.strerror})')
         s.close()
 if pris:
@@ -40,52 +40,52 @@ if pris:
     sys.exit("Ports pas libres :\n  " + "\n  ".join(pris) + "\nDéplace ton vrai SSH (Port dans sshd_config, teste-le) ou change le port du leurre.")
 PY
 
-id propolis-leurre &>/dev/null || useradd --system --home-dir /nonexistent --shell /usr/sbin/nologin propolis-leurre
-id propolis &>/dev/null || useradd --system --home-dir /nonexistent --shell /usr/sbin/nologin propolis
-usermod -aG propolis-leurre propolis
-chown root:propolis /etc/propolis.toml; chmod 640 /etc/propolis.toml
+id metis-leurre &>/dev/null || useradd --system --home-dir /nonexistent --shell /usr/sbin/nologin metis-leurre
+id metis &>/dev/null || useradd --system --home-dir /nonexistent --shell /usr/sbin/nologin metis
+usermod -aG metis-leurre metis
+chown root:metis /etc/metis.toml; chmod 640 /etc/metis.toml
 
-mkdir -p /opt/propolis
-cp -r *.py systemd /opt/propolis/
-cat > /usr/local/bin/propolis <<'SH'
+mkdir -p /opt/metis
+cp -r *.py systemd /opt/metis/
+cat > /usr/local/bin/metis <<'SH'
 #!/bin/sh
-# sudo propolis rapport | fiche | blocage ...
+# sudo metis rapport | fiche | blocage ...
 [ "$(id -u)" = 0 ] || { echo "À lancer avec sudo."; exit 1; }
-exec setpriv --reuid=propolis --regid=propolis --init-groups /usr/bin/python3 -I /opt/propolis/propolis.py "$@"
+exec setpriv --reuid=metis --regid=metis --init-groups /usr/bin/python3 -I /opt/metis/metis.py "$@"
 SH
-chmod 755 /usr/local/bin/propolis
+chmod 755 /usr/local/bin/metis
 for v in cowrie==3.1.13 opencanary==0.9.10 impacket==0.13.1; do
-    d=/opt/propolis/${v%%=*}
+    d=/opt/metis/${v%%=*}
     [ -x "$d/bin/pip" ] || python3 -m venv "$d"
     "$d/bin/pip" install -q --disable-pip-version-check "$v"
 done
 
-B=$(python3 -I -c "import tomllib; print(tomllib.load(open('/etc/propolis.toml','rb'))['dossier'])")
-[ "$B" = /var/lib/propolis ] || { echo "Les services systemd attendent dossier = \"/var/lib/propolis\"."; exit 1; }
-python3 -I propolis.py preparer "$(echo /opt/propolis/cowrie/lib/python3*/site-packages/cowrie/data/fs.pickle)"
-chown root:propolis-leurre "$B" "$B/leurres"; chmod 750 "$B"
-chown -R root:propolis-leurre "$B/leurres"; chmod -R u=rwX,g=rX,o= "$B/leurres"
-chown -R propolis-leurre:propolis-leurre "$B/journaux"
-chown -R propolis:propolis "$B/veille"; chmod 700 "$B/veille"
+B=$(python3 -I -c "import tomllib; print(tomllib.load(open('/etc/metis.toml','rb'))['dossier'])")
+[ "$B" = /var/lib/metis ] || { echo "Les services systemd attendent dossier = \"/var/lib/metis\"."; exit 1; }
+python3 -I metis.py preparer "$(echo /opt/metis/cowrie/lib/python3*/site-packages/cowrie/data/fs.pickle)"
+chown root:metis-leurre "$B" "$B/leurres"; chmod 750 "$B"
+chown -R root:metis-leurre "$B/leurres"; chmod -R u=rwX,g=rX,o= "$B/leurres"
+chown -R metis-leurre:metis-leurre "$B/journaux"
+chown -R metis:metis "$B/veille"; chmod 700 "$B/veille"
 
 if [ $SYSTEMD = 1 ]; then
     cp systemd/*.service systemd/*.timer /etc/systemd/system/
-    cp systemd/propolis.tmpfiles /etc/tmpfiles.d/propolis.conf
+    cp systemd/metis.tmpfiles /etc/tmpfiles.d/metis.conf
     systemctl daemon-reload
     # Repartir propre si le mode ou la machine a changé.
-    for u in /etc/systemd/system/*.wants/propolis-*; do [ ! -e "$u" ] || systemctl disable -q "$(basename "$u")"; done
-    nft delete table inet propolis_masque 2>/dev/null || true
-    mapfile -t UNITES < <(python3 -I /opt/propolis/propolis.py unites)
-    MASQUE=$(printf '%s\n' "${UNITES[@]}" | sed -n 's/^propolis-masque@//p')
-    rm -f /etc/sysctl.d/90-propolis.conf
+    for u in /etc/systemd/system/*.wants/metis-*; do [ ! -e "$u" ] || systemctl disable -q "$(basename "$u")"; done
+    nft delete table inet metis_masque 2>/dev/null || true
+    mapfile -t UNITES < <(python3 -I /opt/metis/metis.py unites)
+    MASQUE=$(printf '%s\n' "${UNITES[@]}" | sed -n 's/^metis-masque@//p')
+    rm -f /etc/sysctl.d/90-metis.conf
     if [ -n "$MASQUE" ]; then
-        python3 -I /opt/propolis/masque.py "$MASQUE" sysctl > /etc/sysctl.d/90-propolis.conf
-        sysctl -q -p /etc/sysctl.d/90-propolis.conf
+        python3 -I /opt/metis/masque.py "$MASQUE" sysctl > /etc/sysctl.d/90-metis.conf
+        sysctl -q -p /etc/sysctl.d/90-metis.conf
     fi
     systemctl enable -q --now "${UNITES[@]}"
     sleep 8
-    systemctl start propolis-test || { journalctl -u propolis-test -n 20 --no-pager; exit 1; }
-    echo "Propolis tourne. L'alerte de test doit être arrivée."
+    systemctl start metis-test || { journalctl -u metis-test -n 20 --no-pager; exit 1; }
+    echo "Mètis tourne. L'alerte de test doit être arrivée."
 else
     echo "Fichiers installés. Pas de systemd ici : lance les services à la main."
 fi

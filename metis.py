@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Propolis : honeypot qui dit si le visiteur est un humain, un script ou une IA.
+"""Mètis : honeypot qui dit si le visiteur est un humain, un script ou une IA.
 
 Cowrie (SSH, Telnet) et OpenCanary (FTP, RDP, bases...) tiennent les faux services.
 Ce fichier prépare les pièges, sert le faux site web, lit les journaux, juge et alerte.
@@ -113,11 +113,11 @@ def consigne(p, chemin):
 def unites(conf):
     """Services systemd utiles avec ces réglages."""
     p, a, masque = conf['ports'], conf['appareils'], MACHINES[conf['machine']].get('masque')
-    return ['propolis-parefeu', 'propolis-web', 'propolis-veille', 'propolis-test.timer',
-            *(['propolis-ssh'] if p['ssh'] or p['telnet'] and 'telnet' not in a else []),
-            *(['propolis-reseau'] if any(p[s] and s not in a for s in CANARY) else []),
-            *(['propolis-partage'] if p['smb'] else []), *(['propolis-appareils'] if a else []),
-            *([f'propolis-masque@{masque}'] if masque else []), *(['propolis-collecte.timer'] if conf['sondes'] else [])]
+    return ['metis-parefeu', 'metis-web', 'metis-veille', 'metis-test.timer',
+            *(['metis-ssh'] if p['ssh'] or p['telnet'] and 'telnet' not in a else []),
+            *(['metis-reseau'] if any(p[s] and s not in a for s in CANARY) else []),
+            *(['metis-partage'] if p['smb'] else []), *(['metis-appareils'] if a else []),
+            *([f'metis-masque@{masque}'] if masque else []), *(['metis-collecte.timer'] if conf['sondes'] else [])]
 
 
 def pieges(conf):
@@ -704,7 +704,7 @@ def envoyer(conf, canal, titre, corps, donnees=None):
     elif canal == 'syslog':
         hote, _, port = a['syslog'].partition(':')
         gravite = {1: 5, 2: 4, 3: 2}.get((donnees or {}).get('niveau'), 6)
-        ligne = f"<{16 * 8 + gravite}>1 {datetime.now(timezone.utc):%Y-%m-%dT%H:%M:%SZ} {re.sub(r'[^!-~]', '-', conf['nom'])} propolis - - - "
+        ligne = f"<{16 * 8 + gravite}>1 {datetime.now(timezone.utc):%Y-%m-%dT%H:%M:%SZ} {re.sub(r'[^!-~]', '-', conf['nom'])} metis - - - "
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
             s.sendto((ligne + json.dumps(donnees or {'titre': titre})).encode(), (hote, int(port or 514)))
 
@@ -798,7 +798,7 @@ class Veille:
         if (niveau > d['niveau'] or change) and niveau >= {'contact': 1, 'interaction': 2, 'ia': 3}[self.conf['niveau']]:
             quoi = {1: 'Quelqu\'un touche le honeypot', 2: 'Quelqu\'un vise un compte piège' if d['pieges'] else 'Quelqu\'un est entré dans le honeypot', 3: 'IA détectée dans le honeypot'}[niveau]
             dernier = next((e['texte'] for e in reversed(d['evts']) if e['texte']), '')
-            self.alerter(niveau, f"[Propolis {self.conf['mode']} {self.conf['nom']}] {quoi} : {d['ip']}", '\n'.join([
+            self.alerter(niveau, f"[Mètis {self.conf['mode']} {self.conf['nom']}] {quoi} : {d['ip']}", '\n'.join([
                 f"Verdict : {verdict} (certitude {certitude})" + (f', outil possible : {outil}' if outil else ''),
                 f"Première trace : {datetime.fromtimestamp(d['debut'], timezone.utc):%d/%m/%Y %H:%M:%S} UTC", f"Services : {', '.join(d['services'])}",
                 *([f"Comptes pièges visés : {', '.join(d['pieges'])}"] if d['pieges'] else []),
@@ -876,7 +876,7 @@ def tester(conf):
             except OSError as err:
                 pannes.append(f'{s} (port {port}) ne répond pas : {err}')
     if (masque := MACHINES[conf['machine']].get('masque')) and Path('/run/systemd/system').exists() and subprocess.run(
-            ['systemctl', 'is-active', '-q', f'propolis-masque@{masque}']).returncode:
+            ['systemctl', 'is-active', '-q', f'metis-masque@{masque}']).returncode:
         pannes.append(f"le masque {conf['machine']} est arrêté : la machine ressemble à Linux")
     if conf['ports']['web']:
         try:
@@ -902,7 +902,7 @@ def tester(conf):
             pannes.append(f"sonde {n} : rien reçu depuis plus d'une heure")
     if not canaux(conf):
         pannes.append("aucun canal d'alerte réglé")
-    nom = f"[Propolis {conf['mode']} {conf['nom']}] "
+    nom = f"[Mètis {conf['mode']} {conf['nom']}] "
     titre = nom + ('PANNE' if pannes else 'test du jour OK')
     tous = visites(conf, 1)
     corps = ('\n'.join([*(pannes or ['Tous les leurres répondent, la veille lit, cette alerte est arrivée.']),
@@ -960,7 +960,7 @@ def rapport(conf, jours, forme='texte'):
     if forme == 'csv':
         sys.stdout.write('\ufeff')       # sans cette marque, Excel abîme les accents
         return csv.writer(sys.stdout, delimiter=';').writerows([COLONNES, *lignes(tous)])
-    print(f"Propolis {conf['mode']}, {jours} derniers jours : {len(tous)} visites", *bilan(tous), sep='\n')
+    print(f"Mètis {conf['mode']}, {jours} derniers jours : {len(tous)} visites", *bilan(tous), sep='\n')
     if tous:
         tableau = [COLONNES, *lignes(tous)]
         tailles = [max(map(len, c)) for c in zip(*tableau)]
@@ -992,14 +992,14 @@ def valider(x, sonde):
 
 
 def collecter(conf):
-    """Va chercher les visites des autres Propolis par SSH. La clé ne permet que cette lecture."""
+    """Va chercher les visites des autres Mètis par SSH. La clé ne permet que cette lecture."""
     d, pannes = conf['base'] / 'veille' / 'sondes', 0
     d.mkdir(exist_ok=True)
     for nom, adresse in conf['sondes'].items():
         hote, _, port = adresse.partition(':')
         try:
-            r = subprocess.run(['ssh', '-F', '/dev/null', '-i', '/etc/propolis-ssh/cle', '-p', port or '22', '-o', 'UserKnownHostsFile=/etc/propolis-ssh/known_hosts',
-                                '-o', 'StrictHostKeyChecking=yes', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10', '-T', f'propolis-lecture@{hote}'],
+            r = subprocess.run(['ssh', '-F', '/dev/null', '-i', '/etc/metis-ssh/cle', '-p', port or '22', '-o', 'UserKnownHostsFile=/etc/metis-ssh/known_hosts',
+                                '-o', 'StrictHostKeyChecking=yes', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10', '-T', f'metis-lecture@{hote}'],
                                capture_output=True, timeout=60, stdin=subprocess.DEVNULL)
             if r.returncode:
                 raise OSError(propre(r.stderr.decode('utf-8', 'replace')))
@@ -1012,7 +1012,7 @@ def collecter(conf):
     return bool(pannes)
 
 
-EXPORT = Path('/var/lib/propolis-export')       # créé par relier.sh sur une sonde
+EXPORT = Path('/var/lib/metis-export')       # créé par relier.sh sur une sonde
 LISTE = {'texte': ''}
 
 
@@ -1108,7 +1108,7 @@ def serveur_page(conf, port):
             self.send_response(200)
             self.send_header('Content-Type', f'{genre}; charset=utf-8')
             if self.path.startswith('/rapport.'):
-                self.send_header('Content-Disposition', f'attachment; filename="propolis-{self.path[1:]}"')
+                self.send_header('Content-Disposition', f'attachment; filename="metis-{self.path[1:]}"')
             self.send_header('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'")
             self.send_header('X-Content-Type-Options', 'nosniff')
             self.end_headers()
@@ -1118,7 +1118,7 @@ def serveur_page(conf, port):
 
 def main():
     a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    a.add_argument('-c', '--conf', default='/etc/propolis.toml')
+    a.add_argument('-c', '--conf', default='/etc/metis.toml')
     s = a.add_subparsers(dest='quoi', required=True)
     s.add_parser('preparer', help='crée les pièges et les réglages').add_argument('pickle', help='fs.pickle livré avec Cowrie')
     s.add_parser('web', help='sert le faux site')
@@ -1131,7 +1131,7 @@ def main():
     r.add_argument('--forme', choices=('texte', 'html', 'csv'), default='texte')
     s.add_parser('blocage', help='adresses entrées dans un leurre, à relire avant de bloquer').add_argument('--jours', type=int, default=7)
     s.add_parser('fiche', help="affiche la dernière fiche d'incident, ou la dernière d'une adresse").add_argument('ip', nargs='?', default='')
-    s.add_parser('collecte', help='va chercher les visites des autres Propolis')
+    s.add_parser('collecte', help='va chercher les visites des autres Mètis')
     o = a.parse_args()
     os.umask(0o027)
     conf = lire_conf(o.conf)

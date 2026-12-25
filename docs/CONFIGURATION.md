@@ -1,7 +1,7 @@
 # Tous les réglages
 
-Les réglages sont dans `/etc/propolis.toml`, créé à la première installation. Après chaque changement, relancer
-`sudo ./install.sh` dans le dossier de Propolis.
+Les réglages sont dans `/etc/metis.toml`, créé à la première installation. Après chaque changement, relancer
+`sudo ./install.sh` dans le dossier de Mètis.
 
 Le format est TOML : un texte entre guillemets, une liste entre crochets. Une ligne qui commence par `#` est ignorée :
 retirer le `#` pour l'activer. Les lignes générales doivent rester **au-dessus** de `[ports]`.
@@ -10,8 +10,8 @@ retirer le `#` pour l'activer. Les lignes générales doivent rester **au-dessus
 
 | Réglage | Défaut | Rôle |
 |---|---|---|
-| `dossier` | `/var/lib/propolis` | Données. Ne pas changer : les services systemd attendent ce chemin |
-| `nom` | `propolis-1` | Nom affiché dans les alertes et la vue commune. Un nom différent par VM |
+| `dossier` | `/var/lib/metis` | Données. Ne pas changer : les services systemd attendent ce chemin |
+| `nom` | `metis-1` | Nom affiché dans les alertes et la vue commune. Un nom différent par VM |
 | `ecoute` | `0.0.0.0` | Adresse IPv4 où écouter. Utile si la VM a deux cartes réseau |
 | `mode` | choisi à l'installation | `interne` ou `externe` |
 | `machine` | `controleur-ad` en interne, `routeur` en externe | Machine imitée, voir plus bas |
@@ -86,15 +86,15 @@ est réessayé chaque minute.
 [alerte]
 max_par_heure = 30
 smtp = "smtp.exemple.fr"
-smtp_utilisateur = "propolis"
+smtp_utilisateur = "metis"
 smtp_mdp = "..."
-de = "propolis@exemple.fr"
+de = "metis@exemple.fr"
 vers = "securite@exemple.fr"
 ```
 
 ## `[sondes]`
 
-Les autres Propolis à lire depuis celui-ci. `relier.sh` remplit cette section :
+Les autres Mètis à lire depuis celui-ci. `relier.sh` remplit cette section :
 [tutoriel](TUTORIELS.md#4-tout-voir-sur-une-seule-page).
 
 ```toml

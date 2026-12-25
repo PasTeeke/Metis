@@ -1,9 +1,9 @@
-# Comment Propolis fonctionne
+# Comment Mètis fonctionne
 
 ## L'idée
 
 Un honeypot est une fausse machine. Personne n'a de raison d'y toucher, donc toute visite mérite un regard.
-Propolis ajoute une question : **qui est là ?** Un humain, un script, ou une IA qui attaque toute seule.
+Mètis ajoute une question : **qui est là ?** Un humain, un script, ou une IA qui attaque toute seule.
 Il donne un verdict, dit pourquoi, et prévient.
 
 ## Le trajet d'une visite
@@ -12,10 +12,10 @@ Il donne un verdict, dit pourquoi, et prévient.
 Visiteur
    |  se connecte
    v
-Leurres (compte propolis-leurre, sans droits, sorties réseau interdites)
-   |  écrivent dans /var/lib/propolis/journaux
+Leurres (compte metis-leurre, sans droits, sorties réseau interdites)
+   |  écrivent dans /var/lib/metis/journaux
    v
-Veille (compte propolis) : lit toutes les 2 secondes, regroupe par adresse, juge
+Veille (compte metis) : lit toutes les 2 secondes, regroupe par adresse, juge
    |
    +--> alerte : webhook, mail, syslog
    +--> fiche d'incident
@@ -25,21 +25,21 @@ Veille (compte propolis) : lit toutes les 2 secondes, regroupe par adresse, juge
 
 | Service systemd | Rôle |
 |---|---|
-| `propolis-ssh` | Faux SSH et Telnet (Cowrie) |
-| `propolis-reseau` | FTP, MySQL, MSSQL, VNC, Redis, MongoDB, Git, proxy (OpenCanary) |
-| `propolis-web` | Faux site HTTP et HTTPS, WinRM, faux serveur d'IA |
-| `propolis-appareils` | Services propres aux machines imitées : LDAP, Kerberos, DNS, RDP, 5250, 3270, S7, Modbus... |
-| `propolis-partage` | Faux partage Windows (impacket) |
-| `propolis-masque@...` | Empreinte réseau, pour tromper `nmap -O` |
-| `propolis-veille` | Lecture, jugement, alertes, page de suivi |
-| `propolis-parefeu` | Interdit aux leurres d'ouvrir des connexions |
-| `propolis-test.timer` | Test de toute la chaîne, chaque jour à 8 h 12 |
-| `propolis-collecte.timer` | Lecture des autres Propolis, toutes les 5 minutes |
+| `metis-ssh` | Faux SSH et Telnet (Cowrie) |
+| `metis-reseau` | FTP, MySQL, MSSQL, VNC, Redis, MongoDB, Git, proxy (OpenCanary) |
+| `metis-web` | Faux site HTTP et HTTPS, WinRM, faux serveur d'IA |
+| `metis-appareils` | Services propres aux machines imitées : LDAP, Kerberos, DNS, RDP, 5250, 3270, S7, Modbus... |
+| `metis-partage` | Faux partage Windows (impacket) |
+| `metis-masque@...` | Empreinte réseau, pour tromper `nmap -O` |
+| `metis-veille` | Lecture, jugement, alertes, page de suivi |
+| `metis-parefeu` | Interdit aux leurres d'ouvrir des connexions |
+| `metis-test.timer` | Test de toute la chaîne, chaque jour à 8 h 12 |
+| `metis-collecte.timer` | Lecture des autres Mètis, toutes les 5 minutes |
 
 Seuls les services utiles à la machine choisie sont lancés. Pour voir lesquels :
 
 ```bash
-sudo propolis unites
+sudo metis unites
 ```
 
 ## Interne ou externe
@@ -143,7 +143,7 @@ Un honeypot attire des attaquants : la question compte.
 Un logiciel peut toujours avoir une faille. **La vraie barrière est le réseau** : une VM dédiée, isolée par le pare-feu
 ([RESEAU.md](RESEAU.md)).
 
-## Ce que Propolis ne fait pas
+## Ce que Mètis ne fait pas
 
 - Il ne voit pas un attaquant qui ne touche aucun leurre. Il complète un antivirus, un EDR ou un SIEM, sans les remplacer.
 - Il ne bloque rien tout seul, sauf si vous branchez la liste de blocage.

@@ -1,16 +1,15 @@
 [Unit]
-Description=Propolis : faux site web
-After=network-online.target propolis-parefeu.service
+Description=Mètis : lecture, jugement, alerte
+After=network-online.target metis-parefeu.service
 Wants=network-online.target
-Requires=propolis-parefeu.service
+
 
 [Service]
-User=propolis-leurre
+User=metis
 UMask=0027
-AmbientCapabilities=CAP_NET_BIND_SERVICE
-CapabilityBoundingSet=CAP_NET_BIND_SERVICE
-ReadWritePaths=/var/lib/propolis/journaux
-ExecStart=/usr/bin/python3 -I /opt/propolis/propolis.py -c /var/lib/propolis/leurres/web.toml web
+CapabilityBoundingSet=
+ReadWritePaths=/var/lib/metis/veille -/var/lib/metis-export
+ExecStart=/usr/bin/python3 -I /opt/metis/metis.py veille
 Restart=always
 RestartSec=5
 MemoryMax=512M

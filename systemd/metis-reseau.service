@@ -1,16 +1,17 @@
 [Unit]
-Description=Propolis : faux partage Windows
-After=network-online.target propolis-parefeu.service
+Description=Mètis : faux services réseau (OpenCanary)
+After=network-online.target metis-parefeu.service
 Wants=network-online.target
-Requires=propolis-parefeu.service
+Requires=metis-parefeu.service
 
 [Service]
-User=propolis-leurre
+User=metis-leurre
 UMask=0027
 AmbientCapabilities=CAP_NET_BIND_SERVICE
 CapabilityBoundingSet=CAP_NET_BIND_SERVICE
-ReadWritePaths=/var/lib/propolis/journaux
-ExecStart=/opt/propolis/impacket/bin/python -I /opt/propolis/partage.py /var/lib/propolis/leurres/partage.json
+ReadWritePaths=/var/lib/metis/journaux
+WorkingDirectory=/var/lib/metis/leurres/opencanary
+ExecStart=/opt/metis/opencanary/bin/twistd -noy /opt/metis/opencanary/bin/opencanary.tac --pidfile=
 Restart=always
 RestartSec=5
 MemoryMax=512M

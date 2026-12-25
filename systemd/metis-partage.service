@@ -1,15 +1,16 @@
 [Unit]
-Description=Propolis : lecture, jugement, alerte
-After=network-online.target propolis-parefeu.service
+Description=Mètis : faux partage Windows
+After=network-online.target metis-parefeu.service
 Wants=network-online.target
-
+Requires=metis-parefeu.service
 
 [Service]
-User=propolis
+User=metis-leurre
 UMask=0027
-CapabilityBoundingSet=
-ReadWritePaths=/var/lib/propolis/veille -/var/lib/propolis-export
-ExecStart=/usr/bin/python3 -I /opt/propolis/propolis.py veille
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+ReadWritePaths=/var/lib/metis/journaux
+ExecStart=/opt/metis/impacket/bin/python -I /opt/metis/partage.py /var/lib/metis/leurres/partage.json
 Restart=always
 RestartSec=5
 MemoryMax=512M

@@ -1,4 +1,4 @@
-# Utiliser Propolis au quotidien
+# Utiliser Mètis au quotidien
 
 ## La routine
 
@@ -17,15 +17,15 @@ Toutes se lancent sur la VM.
 
 | Commande | Effet |
 |---|---|
-| `sudo propolis rapport` | Toutes les visites des 7 derniers jours : adresses, heures, verdicts, puis le détail de ceux qui sont entrés |
-| `sudo propolis rapport --jours 30` | Même chose sur 30 jours |
-| `sudo propolis fiche` | Dernière fiche d'incident |
-| `sudo propolis fiche 10.0.30.42` | Dernière fiche de cette adresse |
-| `sudo propolis blocage` | Adresses entrées dans un leurre, à relire avant de bloquer |
-| `sudo propolis unites` | Services utiles avec ces réglages |
-| `sudo systemctl start propolis-test` | Refait le test de toute la chaîne |
+| `sudo metis rapport` | Toutes les visites des 7 derniers jours : adresses, heures, verdicts, puis le détail de ceux qui sont entrés |
+| `sudo metis rapport --jours 30` | Même chose sur 30 jours |
+| `sudo metis fiche` | Dernière fiche d'incident |
+| `sudo metis fiche 10.0.30.42` | Dernière fiche de cette adresse |
+| `sudo metis blocage` | Adresses entrées dans un leurre, à relire avant de bloquer |
+| `sudo metis unites` | Services utiles avec ces réglages |
+| `sudo systemctl start metis-test` | Refait le test de toute la chaîne |
 | `systemctl --failed` | Services en panne |
-| `journalctl -u propolis-veille -n 50` | Derniers messages de la veille |
+| `journalctl -u metis-veille -n 50` | Derniers messages de la veille |
 
 ## Le rapport
 
@@ -38,11 +38,11 @@ Trois formes, à choisir avec `--forme` :
 | `csv` | Ouvrir dans Excel, trier, filtrer |
 
 ```bash
-sudo propolis rapport --jours 30 --forme html > rapport.html
+sudo metis rapport --jours 30 --forme html > rapport.html
 ```
 
 ```bash
-sudo propolis rapport --jours 30 --forme csv > rapport.csv
+sudo metis rapport --jours 30 --forme csv > rapport.csv
 ```
 
 Chaque ligne donne la première et la dernière trace en heure UTC, l'adresse IP, le honeypot, le verdict, la certitude, les
@@ -57,7 +57,7 @@ scp -P 2200 admin@10.0.20.15:rapport.html .
 Pour garder une fiche dans un fichier :
 
 ```bash
-sudo propolis fiche 10.0.30.42 > incident.md
+sudo metis fiche 10.0.30.42 > incident.md
 ```
 
 ## La page de suivi
@@ -80,7 +80,7 @@ En haut, « Télécharger ce rapport » donne la même page en un seul fichier, 
 ## Lire une alerte
 
 ```text
-[Propolis interne propolis-1] Quelqu'un vise un compte piège : 10.0.30.42
+[Mètis interne metis-1] Quelqu'un vise un compte piège : 10.0.30.42
 Verdict : Script (certitude probable)
 Première trace : 25/12/2026 13:37:46 UTC
 Services : kerberos, ldap
@@ -130,19 +130,19 @@ raisons, les techniques, les comptes essayés, les documents ouverts, la chronol
 Les mots de passe tapés dans un formulaire de connexion y sont masqués. **Relire quand même avant de la transmettre** :
 une commande tapée peut en contenir un.
 
-Les fiches sont dans `/var/lib/propolis/veille/fiches`, gardées 90 jours.
+Les fiches sont dans `/var/lib/metis/veille/fiches`, gardées 90 jours.
 
 ## Changer un réglage
 
 ```bash
-sudo nano /etc/propolis.toml
+sudo nano /etc/metis.toml
 ```
 
 ```bash
 sudo ./install.sh
 ```
 
-La deuxième commande se lance dans le dossier de Propolis. Elle garde les pièges et l'historique, puis envoie une alerte
+La deuxième commande se lance dans le dossier de Mètis. Elle garde les pièges et l'historique, puis envoie une alerte
 de test. Tous les réglages sont dans [CONFIGURATION.md](CONFIGURATION.md).
 
 ## Mettre à jour
@@ -150,7 +150,7 @@ de test. Tous les réglages sont dans [CONFIGURATION.md](CONFIGURATION.md).
 Copier la nouvelle archive sur la VM, comme dans le [tutoriel 1](TUTORIELS.md#1-premier-honeypot-interne), puis :
 
 ```bash
-unzip -o Propolis-main.zip && cd Propolis-main && sudo ./install.sh
+unzip -o Metis-main.zip && cd Metis-main && sudo ./install.sh
 ```
 
 Les réglages, les pièges et l'historique sont gardés.
@@ -159,14 +159,14 @@ Les réglages, les pièges et l'historique sont gardés.
 
 | Quoi | Où | Durée |
 |---|---|---|
-| Journaux bruts | `/var/lib/propolis/journaux` | 30 jours |
-| Fichiers déposés par les visiteurs (**ne pas ouvrir**) | `/var/lib/propolis/journaux/etat/downloads` | 30 jours |
-| Visites jugées, alertes | `/var/lib/propolis/veille` | 30 jours |
-| Fiches | `/var/lib/propolis/veille/fiches` | 90 jours |
-| Réglages, avec les secrets d'alerte | `/etc/propolis.toml` | Jusqu'à suppression |
+| Journaux bruts | `/var/lib/metis/journaux` | 30 jours |
+| Fichiers déposés par les visiteurs (**ne pas ouvrir**) | `/var/lib/metis/journaux/etat/downloads` | 30 jours |
+| Visites jugées, alertes | `/var/lib/metis/veille` | 30 jours |
+| Fiches | `/var/lib/metis/veille/fiches` | 90 jours |
+| Réglages, avec les secrets d'alerte | `/etc/metis.toml` | Jusqu'à suppression |
 
 Ces fichiers contiennent des adresses IP et parfois des mots de passe : ce sont des données personnelles. En entreprise,
-prévenir le responsable de la protection des données et inscrire Propolis au registre des traitements. Ceci n'est pas
+prévenir le responsable de la protection des données et inscrire Mètis au registre des traitements. Ceci n'est pas
 un avis juridique.
 
 ## Désinstaller

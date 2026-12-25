@@ -26,7 +26,7 @@ def conseils(d, interne):
     if d.get('documents'):
         faire.append('Des documents ont été ouverts : ils sont faux, rien de réel n\'a fui par ce partage. Vérifier les accès aux vrais partages.')
     if any(e['type'] == 'fichier' and e['service'] != 'smb' for e in d['evts']):
-        faire.append('Un fichier a été déposé. Il est dans `/var/lib/propolis/journaux/etat/downloads` : ne pas l\'ouvrir, chercher son empreinte SHA-256.')
+        faire.append('Un fichier a été déposé. Il est dans `/var/lib/metis/journaux/etat/downloads` : ne pas l\'ouvrir, chercher son empreinte SHA-256.')
     return faire + ['Garder cette fiche et les journaux d\'origine : les journaux s\'effacent après 30 jours.']
 
 

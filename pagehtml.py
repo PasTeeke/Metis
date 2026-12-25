@@ -130,4 +130,4 @@ def page(conf, tous, jours, export, propre, phrase_perdu, lien_fiche):
     return (f'<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{e(conf["nom"])}, rapport du {maintenant:%d/%m/%Y}</title>'
             f'<style>{STYLE}</style></head><body><main><header><h1>{grand}</h1><p>{sous}</p>'
             f"<p class=\"doux\" style=\"margin-top:.75rem\">{e(conf['nom'])}, honeypot {e(conf['mode'])}. Du {maintenant - timedelta(days=jours):%d/%m/%Y} au {maintenant:%d/%m/%Y à %H:%M} UTC.</p>{liens}</header>{corps}"
-            '<footer><p>Rapport produit par Propolis. Il contient des adresses IP et peut contenir des mots de passe tapés : à ne donner qu\'aux personnes concernées.</p></footer></main></body></html>')
+            '<footer><p>Rapport produit par Mètis. Il contient des adresses IP et peut contenir des mots de passe tapés : à ne donner qu\'aux personnes concernées.</p></footer></main></body></html>')

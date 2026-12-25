@@ -1,16 +1,16 @@
 [Unit]
-Description=Propolis : services propres à la machine imitée
-After=network-online.target propolis-parefeu.service
+Description=Mètis : services propres à la machine imitée
+After=network-online.target metis-parefeu.service
 Wants=network-online.target
-Requires=propolis-parefeu.service
+Requires=metis-parefeu.service
 
 [Service]
-User=propolis-leurre
+User=metis-leurre
 UMask=0027
 AmbientCapabilities=CAP_NET_BIND_SERVICE
 CapabilityBoundingSet=CAP_NET_BIND_SERVICE
-ReadWritePaths=/var/lib/propolis/journaux
-ExecStart=/usr/bin/python3 -I /opt/propolis/propolis.py -c /var/lib/propolis/leurres/web.toml appareils
+ReadWritePaths=/var/lib/metis/journaux
+ExecStart=/usr/bin/python3 -I /opt/metis/metis.py -c /var/lib/metis/leurres/web.toml appareils
 Restart=always
 RestartSec=5
 MemoryMax=512M

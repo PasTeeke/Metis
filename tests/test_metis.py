@@ -9,7 +9,7 @@ import appareils
 import as400
 import labyrinthe
 import masque
-import propolis as P
+import metis as P
 
 PIEGE = {'mot': 'lynx00ff', 'a': 20, 'b': 22, 'mdp': 'Svg-secret', 'test': 'jeton-test'}
 
@@ -387,12 +387,12 @@ class Chaine(unittest.TestCase):
             return P.lire_conf(self.b / 'm.toml')
         c = conf('externe', 'as400')
         self.assertEqual((c['ports']['ssh'], c['ports']['telnet'], c['ports']['connexion']), (0, 23, 8476))
-        self.assertIn('propolis-masque@as400', P.unites(c))
-        self.assertNotIn('propolis-ssh', P.unites(c))
-        self.assertNotIn('propolis-reseau', P.unites(c))
-        self.assertIn('propolis-partage', P.unites(conf('interne', 'windows')))
-        self.assertNotIn('propolis-partage', P.unites(conf('externe', 'windows')))
-        self.assertIn('propolis-ssh', P.unites(conf('externe', 'linux')))
+        self.assertIn('metis-masque@as400', P.unites(c))
+        self.assertNotIn('metis-ssh', P.unites(c))
+        self.assertNotIn('metis-reseau', P.unites(c))
+        self.assertIn('metis-partage', P.unites(conf('interne', 'windows')))
+        self.assertNotIn('metis-partage', P.unites(conf('externe', 'windows')))
+        self.assertIn('metis-ssh', P.unites(conf('externe', 'linux')))
         self.assertRaises(ValueError, conf, 'externe', 'amiga')
 
     def test_mode_obligatoire(self):
@@ -468,7 +468,7 @@ class Chaine(unittest.TestCase):
         self.assertRaises(ValueError, conf, 'externe', '[blocage]\nport = 1')
         self.assertRaises(ValueError, conf, 'externe', '[sondes]\na = "-oProxyCommand=x"')
         self.assertRaises(ValueError, conf, 'externe', '[sondes]\nici = "10.0.0.1:22"')
-        self.assertIn('propolis-collecte.timer', P.unites(conf('interne', '[sondes]\nb = "10.0.0.1:22"')))
+        self.assertIn('metis-collecte.timer', P.unites(conf('interne', '[sondes]\nb = "10.0.0.1:22"')))
 
     def test_blocage_automatique(self):
         (self.b / 'e.toml').write_text(f'dossier = "{self.b}"\nmode = "externe"\nignorer = ["8.8.4.0/24"]\n[blocage]\nport = 8098\nlecteurs = ["127.0.0.1"]\njamais = ["9.9.9.9"]\n')

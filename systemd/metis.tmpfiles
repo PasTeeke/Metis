@@ -1,0 +1,5 @@
+# Garde 30 jours, 90 pour les fiches : ils contiennent des adresses IP.
+e /var/lib/metis/journaux/cowrie - - - 30d
+e /var/lib/metis/journaux/etat/tty - - - 30d
+e /var/lib/metis/journaux/etat/downloads - - - 30d
+e /var/lib/metis/veille/fiches - - - 90d

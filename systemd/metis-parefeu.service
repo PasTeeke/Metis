@@ -1,0 +1,12 @@
+[Unit]
+Description=Mètis : interdit aux leurres d'ouvrir des connexions
+After=nftables.service ufw.service firewalld.service
+Before=metis-ssh.service metis-reseau.service metis-web.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/nft -f /opt/metis/systemd/metis.nft
+
+[Install]
+WantedBy=multi-user.target

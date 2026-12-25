@@ -1,0 +1,9 @@
+[Unit]
+Description=Mètis : test quotidien de toute la chaîne
+
+[Service]
+Type=oneshot
+User=metis
+# Un autre pare-feu a pu effacer notre règle : on la remet avant le test.
+ExecStartPre=+/usr/sbin/nft -f /opt/metis/systemd/metis.nft
+ExecStart=/usr/bin/python3 -I /opt/metis/metis.py test

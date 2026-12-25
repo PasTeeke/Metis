@@ -7,13 +7,13 @@ systemctl --failed
 ```
 
 ```bash
-sudo systemctl start propolis-test; journalctl -u propolis-test -n 20 --no-pager
+sudo systemctl start metis-test; journalctl -u metis-test -n 20 --no-pager
 ```
 
 Le test nomme ce qui ne répond pas. Pour lire les messages d'un service :
 
 ```bash
-journalctl -u propolis-veille -n 50 --no-pager
+journalctl -u metis-veille -n 50 --no-pager
 ```
 
 ## Installation
@@ -32,18 +32,18 @@ journalctl -u propolis-veille -n 50 --no-pager
 
 | Problème | Cause probable |
 |---|---|
-| Aucune alerte, même de test | Canal mal réglé, ou sortie bloquée par le pare-feu. Voir `journalctl -u propolis-veille` |
+| Aucune alerte, même de test | Canal mal réglé, ou sortie bloquée par le pare-feu. Voir `journalctl -u metis-veille` |
 | « envoi raté, nouvel essai dans 60 s » | Le canal refuse. L'alerte n'est pas perdue |
 | Le webhook répond une erreur 400 | L'outil n'accepte pas `{"text": "..."}`. Passer par le mail ou le syslog |
 | Je touche le leurre, rien n'arrive | Votre poste est dans `ignorer`, ou le mode est `externe` |
 | L'alerte n'arrive qu'une fois | Normal : elle repart seulement si la visite s'aggrave, ou après 30 minutes de calme |
-| Pas de « test du jour » le matin | `systemctl list-timers propolis-test.timer`, puis lancer le test à la main |
+| Pas de « test du jour » le matin | `systemctl list-timers metis-test.timer`, puis lancer le test à la main |
 
 ## Leurres
 
 | Problème | Cause probable |
 |---|---|
-| `nmap` devine Linux au lieu de la machine choisie | Vérifier `propolis-masque@...`. Un pare-feu ou un NAT peut aussi réécrire les paquets |
+| `nmap` devine Linux au lieu de la machine choisie | Vérifier `metis-masque@...`. Un pare-feu ou un NAT peut aussi réécrire les paquets |
 | Le DNS ne répond pas sur `127.0.0.1` | Normal : il écoute sur l'adresse de la VM, car Ubuntu occupe déjà `127.0.0.53` |
 | Le DNS ne répond plus après un changement d'adresse | Relancer `sudo ./install.sh`. Prendre une IP fixe |
 | Le DNS répond « SERVFAIL » pour les autres domaines | Voulu : il ne connaît que son faux domaine |
@@ -56,8 +56,8 @@ journalctl -u propolis-veille -n 50 --no-pager
 |---|---|
 | « ne répond pas en SSH » | Pare-feu, port, ou règle nftables `admin` de la sonde qui ne connaît pas le central |
 | « Host key verification failed » | La clé de la sonde a changé : réinstallée ? Si oui, relancer `relier.sh central nom adresse:port`. Sinon, chercher pourquoi |
-| « Permission denied » | Refaire l'étape 3 du [tutoriel](TUTORIELS.md#4-tout-voir-sur-une-seule-page), ou ajouter `propolis-lecture` à `AllowUsers` |
-| « rien reçu depuis plus d'une heure » | `sudo systemctl start propolis-collecte`, puis `journalctl -u propolis-collecte -n 20` |
+| « Permission denied » | Refaire l'étape 3 du [tutoriel](TUTORIELS.md#4-tout-voir-sur-une-seule-page), ou ajouter `metis-lecture` à `AllowUsers` |
+| « rien reçu depuis plus d'une heure » | `sudo systemctl start metis-collecte`, puis `journalctl -u metis-collecte -n 20` |
 
 ## Liste de blocage
 
@@ -69,7 +69,7 @@ journalctl -u propolis-veille -n 50 --no-pager
 
 ## Protections effacées
 
-Recharger `nftables` ou installer un autre pare-feu sur la VM peut effacer les règles de Propolis. Pour les remettre :
+Recharger `nftables` ou installer un autre pare-feu sur la VM peut effacer les règles de Mètis. Pour les remettre :
 
 ```bash
 sudo ./install.sh
@@ -78,5 +78,5 @@ sudo ./install.sh
 Pour vérifier :
 
 ```bash
-sudo nft list tables | grep propolis
+sudo nft list tables | grep metis
 ```

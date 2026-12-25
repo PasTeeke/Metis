@@ -15,11 +15,11 @@ Les adresses sont des exemples : `10.0.20.15` pour l'interne, `10.0.90.10` pour 
 **Il faut** : une VM dédiée, Debian 12+ ou Ubuntu 24.04+, joignable en SSH, avec une IP fixe et une carte réseau en mode
 pont. En NAT, tous les visiteurs auraient la même adresse.
 
-**Étape 1. Copier Propolis.** Sur la page GitHub du dépôt : bouton **Code**, puis **Download ZIP**. Depuis votre poste
+**Étape 1. Copier Mètis.** Sur la page GitHub du dépôt : bouton **Code**, puis **Download ZIP**. Depuis votre poste
 (PowerShell ou terminal), dans le dossier du téléchargement :
 
 ```bash
-scp Propolis-main.zip admin@10.0.20.15:
+scp Metis-main.zip admin@10.0.20.15:
 ```
 
 Puis se connecter à la VM et ouvrir l'archive :
@@ -29,7 +29,7 @@ ssh admin@10.0.20.15
 ```
 
 ```bash
-sudo apt install -y unzip && unzip Propolis-main.zip && cd Propolis-main
+sudo apt install -y unzip && unzip Metis-main.zip && cd Metis-main
 ```
 
 Toutes les commandes `./install.sh` se lancent depuis ce dossier.
@@ -49,7 +49,7 @@ sudo ./install.sh interne
 **Étape 4. Régler.**
 
 ```bash
-sudo nano /etc/propolis.toml
+sudo nano /etc/metis.toml
 ```
 
 Au minimum : un canal dans `[alerte]` ([tutoriel 2](#2-recevoir-les-alertes)), puis `hote` et `domaine` dans le style de
@@ -61,7 +61,7 @@ l'entreprise, et l'adresse de vos scanners dans `ignorer`.
 sudo ./install.sh interne
 ```
 
-À la fin, « Propolis tourne » s'affiche et l'alerte « test du jour OK » arrive.
+À la fin, « Mètis tourne » s'affiche et l'alerte « test du jour OK » arrive.
 
 **Étape 6. Toucher le leurre** depuis un autre poste, absent de `ignorer`. Dans un navigateur : `http://10.0.20.15`.
 Une alerte « Quelqu'un touche le honeypot » arrive en quelques secondes.
@@ -92,7 +92,7 @@ Chaque alerte y arrive en JSON : `ip`, `verdict`, `certitude`, `outil`, `service
 Vérifier, après avoir relancé `install.sh` :
 
 ```bash
-sudo systemctl start propolis-test
+sudo systemctl start metis-test
 ```
 
 Utiliser deux canaux si possible : si le mail tombe, l'autre prévient de la panne.
@@ -136,7 +136,7 @@ nmap -p 88 --script krb5-enum-users --script-args "krb5-enum-users.realm=ENTREPR
 **Le résultat.** Une alerte « Quelqu'un vise un compte piège » doit arriver. Sur la VM :
 
 ```bash
-sudo propolis fiche
+sudo metis fiche
 ```
 
 Pour voir la détection d'IA, il faut une machine avec un faux SSH ouvert, comme `linux`. Un essai avec un humain qui tape
@@ -148,7 +148,7 @@ Une machine **centrale** va lire les autres, les **sondes**, par SSH toutes les 
 sur Internet ne se connecte jamais vers l'intérieur. La clé créée ne sait faire qu'une chose : afficher les visites.
 
 Ici, le central est la VM interne et la sonde la VM externe. Donner un `nom` différent à chacune dans
-`/etc/propolis.toml`.
+`/etc/metis.toml`.
 
 **Étape 1. Ouvrir le chemin.** Sur le pare-feu : `10.0.20.15` vers `10.0.90.10`, port 2200 (le vrai SSH de la sonde).
 Si la règle nftables de [RESEAU.md](RESEAU.md#5-cacher-ce-ssh-aux-autres) est en place sur la sonde, y ajouter le
@@ -158,7 +158,7 @@ central :
 tcp dport 2200 ip saddr { 10.0.50.0/24, 10.0.20.15 } accept
 ```
 
-Puis recharger. Relancer `install.sh` ensuite, car recharger nftables efface les protections de Propolis :
+Puis recharger. Relancer `install.sh` ensuite, car recharger nftables efface les protections de Mètis :
 
 ```bash
 sudo systemctl restart nftables && sudo ./install.sh
@@ -173,7 +173,7 @@ sudo ./relier.sh central
 **Étape 3. Sur la sonde**, coller la commande affichée. Elle ressemble à ceci :
 
 ```bash
-sudo ./relier.sh sonde "ssh-ed25519 AAAA... propolis"
+sudo ./relier.sh sonde "ssh-ed25519 AAAA... metis"
 ```
 
 **Étape 4. Sur le central**, relier :
@@ -189,27 +189,27 @@ Le script montre l'empreinte de la sonde. La comparer avec celle affichée sur l
 sudo ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub
 ```
 
-La page de suivi et `sudo propolis rapport` du central montrent maintenant les deux. Si la sonde ne répond plus pendant
+La page de suivi et `sudo metis rapport` du central montrent maintenant les deux. Si la sonde ne répond plus pendant
 une heure, le test du jour le dit.
 
 - Les fiches détaillées restent sur chaque sonde.
 - Chaque machine envoie toujours ses propres alertes.
-- Si le SSH de la sonde limite les comptes (`AllowUsers`), y ajouter `propolis-lecture`.
+- Si le SSH de la sonde limite les comptes (`AllowUsers`), y ajouter `metis-lecture`.
 - Pour arrêter : effacer la ligne dans `[sondes]` et relancer `install.sh`. Sur la sonde :
-  `sudo userdel -r propolis-lecture`.
+  `sudo userdel -r metis-lecture`.
 
 ## 5. Bloquer automatiquement les attaquants
 
-Propolis publie une liste d'adresses, et **c'est le pare-feu qui vient la lire**. Propolis n'a donc aucun droit sur le
+Mètis publie une liste d'adresses, et **c'est le pare-feu qui vient la lire**. Mètis n'a donc aucun droit sur le
 pare-feu. Mode externe seulement : en interne, bloquer tout seul couperait un vrai poste.
 
-**Attendre au moins une semaine**, le temps de relire `sudo propolis blocage` et de voir qui serait bloqué.
+**Attendre au moins une semaine**, le temps de relire `sudo metis blocage` et de voir qui serait bloqué.
 
 Une adresse entre dans la liste si elle est entrée dans un leurre, ou si le verdict est « Script » ou « IA » avec une
 certitude probable ou forte. Elle en sort après 24 heures sans activité. Une simple visite ne suffit pas. Les adresses
 privées, celles de `ignorer` et celles de `jamais` n'y entrent pas.
 
-**Étape 1. Sur la VM externe**, dans `/etc/propolis.toml` :
+**Étape 1. Sur la VM externe**, dans `/etc/metis.toml` :
 
 ```toml
 [blocage]
@@ -242,11 +242,11 @@ ce que la liste contient : limiter la règle aux connexions entrantes.
 
 ## 6. Créer ses propres comptes pièges
 
-Les noms livrés sont publics pour qui connaît Propolis. Mieux vaut les vôtres.
+Les noms livrés sont publics pour qui connaît Mètis. Mieux vaut les vôtres.
 
 1. Regarder le style des vrais comptes de service, par exemple `svc-sauvegarde`.
 2. Inventer deux ou trois noms proches, et vérifier qu'ils **n'existent pas** dans le vrai domaine.
-3. Les écrire dans `/etc/propolis.toml`, au-dessus de `[ports]`. Le dernier livrera un faux hash :
+3. Les écrire dans `/etc/metis.toml`, au-dessus de `[ports]`. Le dernier livrera un faux hash :
 
 ```toml
 comptes = ["svc-sauvegarde2", "adm-sql", "svc-impression"]
@@ -259,7 +259,7 @@ Ne pas créer ces comptes dans le vrai domaine : ils deviendraient de vraies por
 ## 7. Régler après une semaine
 
 ```bash
-sudo propolis rapport --jours 7
+sudo metis rapport --jours 7
 ```
 
 | Ce que vous voyez | Quoi faire |
@@ -269,4 +269,4 @@ sudo propolis rapport --jours 7
 | Rien du tout en interne | Normal, si le test du jour arrive. Refaire le [tutoriel 3](#3-sattaquer-soi-même-pour-vérifier) |
 | Rien du tout en externe | Anormal : la redirection de port ne marche sans doute pas |
 | Toutes les visites ont la même adresse | Le pare-feu cache la source, voir [RESEAU.md](RESEAU.md#dépannage) |
-| Un verdict vous semble faux | Lire les raisons, et noter le cas : les seuils sont dans `juger()`, dans `propolis.py` |
+| Un verdict vous semble faux | Lire les raisons, et noter le cas : les seuils sont dans `juger()`, dans `metis.py` |

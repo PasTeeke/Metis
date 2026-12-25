@@ -1,4 +1,4 @@
-# Propolis
+# Mètis
 
 Un honeypot qui attire l'intrus, dit si c'est un **humain, un script ou une IA**, explique pourquoi, et alerte tout seul.
 
@@ -13,7 +13,7 @@ Un honeypot qui attire l'intrus, dit si c'est un **humain, un script ou une IA**
 - **Alertes** par webhook, mail et syslog (SIEM), avec le verdict, ses raisons et les techniques MITRE ATT&CK.
 - **Comptes pièges** : le faux contrôleur AD tient un DNS, un Kerberos et un LDAP. Qui vise `svc_backup` se dénonce.
 - **Fiche d'incident** : chronologie, techniques et choses à faire, prête à relire et à transmettre.
-- **Page de suivi**, qui peut réunir plusieurs Propolis.
+- **Page de suivi**, qui peut réunir plusieurs Mètis.
 - **Liste de blocage** que le pare-feu vient lire, en externe seulement, si vous l'activez.
 - **Test quotidien** : il touche ses propres leurres et vérifie que l'alerte part. Sans message quotidien, il y a une panne.
 
@@ -68,7 +68,7 @@ sudo ./install.sh externe as400
 
 - La preuve forte d'IA demande un faux SSH qui laisse entrer : `linux`, `nas` et `messagerie`. Ailleurs, au mieux « probable ».
 - Tous les services propres à ces machines refusent les connexions et notent les mots de passe. Seul Modbus accepte tout, sans effet.
-- Nom de la machine et domaine se règlent dans `/etc/propolis.toml` (`hote`, `domaine`).
+- Nom de la machine et domaine se règlent dans `/etc/metis.toml` (`hote`, `domaine`).
 - Ajouter une machine : une entrée dans `machines.py`.
 - `masque.py` réécrit les réponses réseau de toute la VM. Un pare-feu ou un fournisseur d'accès qui modifie les
   paquets peut effacer cette empreinte : scanner une fois depuis l'extérieur pour vérifier.
@@ -87,7 +87,7 @@ Humain : touches tapées une par une, fautes corrigées, pauses irrégulières.
 Script : commandes en rafale, outil annoncé, essais de mots de passe à la chaîne.
 Quand les signes se contredisent, le verdict est « Indéterminé ».
 
-La consigne cachée demande seulement de lire un faux fichier. Propolis ne contre-attaque pas.
+La consigne cachée demande seulement de lire un faux fichier. Mètis ne contre-attaque pas.
 
 ## Installer
 
@@ -102,7 +102,7 @@ Plan réseau, pare-feu, publication sur Internet et contrôles : [docs/RESEAU.md
 sudo ./install.sh interne
 ```
 
-3. Régler l'alerte dans `/etc/propolis.toml`.
+3. Régler l'alerte dans `/etc/metis.toml`.
 4. Relancer la même commande. Une alerte de test doit arriver.
 
 Après une mise à jour du code, relancer `sudo ./install.sh` : les pièges et les journaux sont gardés.
@@ -120,11 +120,11 @@ ssh -p 2200 -L 8099:127.0.0.1:8099 admin@honeypot
 **En ligne de commande** :
 
 ```bash
-sudo propolis rapport
+sudo metis rapport
 ```
 
 ```bash
-sudo propolis blocage
+sudo metis blocage
 ```
 
 La liste de blocage est à relire avant usage : en interne, elle peut contenir un poste victime. Rien n'est bloqué tout seul, sauf si vous branchez la [liste de blocage](docs/TUTORIELS.md#5-bloquer-automatiquement-les-attaquants).
@@ -132,7 +132,7 @@ La liste de blocage est à relire avant usage : en interne, elle peut contenir u
 **Refaire le test de toute la chaîne** :
 
 ```bash
-sudo systemctl start propolis-test
+sudo systemctl start metis-test
 ```
 
 ## Protection de la machine
@@ -156,7 +156,7 @@ sudo systemctl start propolis-test
 - Le contrôleur AD n'ouvre pas les ports 464, 593, 636, 3269 et 9389 d'un vrai, et refuse toute connexion LDAP.
 - Le DNS ne connaît que le faux domaine. DNS et Kerberos n'écoutent en UDP qu'en interne.
 - Labyrinthe : 6 dossiers de profondeur en SSH, 40 par le web.
-- Le HTTPS utilise un certificat auto-signé. Pour un vrai, remplacer `https.pem` et `https.key` dans `/var/lib/propolis/leurres`.
+- Le HTTPS utilise un certificat auto-signé. Pour un vrai, remplacer `https.pem` et `https.key` dans `/var/lib/metis/leurres`.
 - Le syslog part en UDP, sans chiffrement ni accusé de réception.
 - IPv4 seulement. Les journaux contiennent des adresses IP, gardées 30 jours.
 

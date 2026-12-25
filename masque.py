@@ -50,7 +50,7 @@ def regles(profil):
         f'ip protocol tcp tcp flags & (syn|ack) == (syn|ack) {file}', f'ip protocol tcp tcp flags & rst == rst {file}',
         f'icmp type {{ echo-reply, destination-unreachable }} {file}']
     chaine = lambda nom, crochet, lien, lignes: '\n\t\t'.join([f'\tchain {nom} {{', f'type filter hook {crochet}; policy accept;', f'{lien} "lo" accept', *lignes]) + '\n\t}\n'
-    return ('table inet propolis_masque\ndelete table inet propolis_masque\ntable inet propolis_masque {\n'
+    return ('table inet metis_masque\ndelete table inet metis_masque\ntable inet metis_masque {\n'
             + chaine('entree', 'input priority -5', 'iifname', entree) + chaine('sortie', 'output priority 10', 'oifname', sortie) + '}\n')
 
 

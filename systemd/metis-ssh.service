@@ -1,0 +1,31 @@
+[Unit]
+Description=Mètis : faux SSH et Telnet (Cowrie)
+After=network-online.target metis-parefeu.service
+Wants=network-online.target
+Requires=metis-parefeu.service
+
+[Service]
+User=metis-leurre
+UMask=0027
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+ReadWritePaths=/var/lib/metis/journaux
+WorkingDirectory=/var/lib/metis/leurres/cowrie
+Environment=PATH=/opt/metis/cowrie/bin:/usr/bin:/bin
+ExecStart=/opt/metis/cowrie/bin/python /opt/metis/cowrie_metis.py -n --pidfile= --umask=0027 --logger cowrie.python.logfile.stdoutLogger cowrie
+Restart=always
+RestartSec=5
+MemoryMax=512M
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+
+[Install]
+WantedBy=multi-user.target

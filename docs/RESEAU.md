@@ -22,7 +22,7 @@ Les adresses sont des exemples, à remplacer par les vôtres. Pour une autre mac
 
 | De | Vers | Ports TCP | Action |
 |---|---|---|---|
-| Postes, serveurs, VPN | `10.0.20.15` | 80, 88, 135, 389, 445, 3268, 3389, 5985 | Autoriser |
+| Postes, serveurs, VPN | `10.0.20.15` | 53, 80, 88, 135, 389, 445, 3268, 3389, 5985, et 53 et 88 en UDP | Autoriser |
 | Admin | `10.0.20.15` | 2200 (vrai SSH) | Autoriser |
 | `10.0.20.15` | Tout le reste | Tous | Bloquer |
 
@@ -44,7 +44,14 @@ Les adresses sont des exemples, à remplacer par les vôtres. Pour une autre mac
 | Alerte | Webhook 443 TCP, mail 587 TCP ou syslog 514 UDP |
 | Installation et mises à jour | 80 et 443 TCP : dépôts Debian ou Ubuntu, `pypi.org`, `files.pythonhosted.org` |
 
-Refermer la dernière ligne après l'installation. Si le SIEM est en interne, ouvrir seulement son adresse et son port.
+**Seulement si vous utilisez ces fonctions** ([TUTORIELS.md](TUTORIELS.md))
+
+| De | Vers | Port TCP | Fonction |
+|---|---|---|---|
+| `10.0.20.15` (central) | `10.0.90.10` | 2200 | Vue commune |
+| `10.0.90.1` (pare-feu) | `10.0.90.10` | 8098 | Liste de blocage |
+
+Refermer la ligne « Installation » après l'installation. Si le SIEM est en interne, ouvrir seulement son adresse et son port.
 
 ## 3. Publier la VM externe sur Internet
 
@@ -54,7 +61,7 @@ Rediriger les ports publics 22, 23 et 80 vers `10.0.90.10`.
 - **Garder l'adresse source** : ni SNAT ni masquerade sur cette redirection, sinon tous les visiteurs se mélangent.
 - **Pas de reverse proxy, de WAF ni de proxy SYN devant** : ils cachent la fausse empreinte réseau.
 - **IPS en détection seule** sur cette règle, sinon il bloque ce qu'on veut observer.
-- **Ne jamais publier** les ports 2200 et 8099.
+- **Ne jamais publier** les ports 2200, 8098 et 8099.
 - Prévenir l'hébergeur ou le fournisseur d'accès si le contrat l'exige.
 
 ## 4. Déplacer le vrai SSH
@@ -140,14 +147,15 @@ Pour l'externe, mettre un nom de routeur dans `hote` et laisser `domaine`.
 Relancer ensuite la même commande : l'alerte de test doit arriver.
 
 **DNS interne** : un simple enregistrement A pour `SRV-DC03` est possible. Jamais d'enregistrement SRV, et ne pas
-joindre la VM au domaine : de vrais postes iraient s'y connecter.
+joindre la VM au domaine : de vrais postes iraient s'y connecter. Ne pas non plus donner la VM comme serveur DNS aux
+postes : elle ne connaît que son faux domaine.
 
 ## 7. Vérifier
 
 **Interne**, depuis un poste ordinaire (hors réseau admin, absent de `ignorer`) :
 
 ```bash
-sudo nmap -sV -O -p 1,80,88,135,389,445,3268,3389,5985,2200 10.0.20.15
+sudo nmap -sV -O -p 1,53,80,88,135,389,445,3268,3389,5985,2200 10.0.20.15
 ```
 
 **Externe**, depuis une autre connexion, comme un partage 4G :

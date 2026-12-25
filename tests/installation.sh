@@ -65,6 +65,7 @@ assert bytes.fromhex('a603020119') in s.recv(2000)      # « ce compte existe »
 PY
     attendre "vise un compte piège\|vise un compte pi.u00e8ge"
     propolis fiche 127.0.0.8 | grep -q svc_backup
+    smbclient -N //127.0.0.1/Informatique -c 'get Comptes_de_service.txt /dev/stdout' | grep -q svc_scan
 fi
 if [ "$1" = externe ]; then
     echo "== liste de blocage"; curl -sf http://127.0.0.1:8098/blocage.txt

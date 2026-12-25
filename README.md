@@ -11,8 +11,22 @@ Un honeypot qui attire l'intrus, dit si c'est un **humain, un script ou une IA**
 - **Faux partage** : de faux documents en lecture seule. L'alerte dit lesquels ont été ouverts.
 - **Pièges reliés entre eux** : le site laisse traîner un mot de passe, qui ouvre le faux SSH.
 - **Alertes** par webhook, mail et syslog (SIEM), avec le verdict, ses raisons et les techniques MITRE ATT&CK.
-- **Page de suivi** et liste d'adresses à bloquer.
+- **Comptes pièges** : le faux contrôleur AD tient un DNS, un Kerberos et un LDAP. Qui vise `svc_backup` se dénonce.
+- **Fiche d'incident** : chronologie, techniques et choses à faire, prête à relire et à transmettre.
+- **Page de suivi**, qui peut réunir plusieurs Propolis.
+- **Liste de blocage** que le pare-feu vient lire, en externe seulement, si vous l'activez.
 - **Test quotidien** : il touche ses propres leurres et vérifie que l'alerte part. Sans message quotidien, il y a une panne.
+
+## Documentation
+
+| Pour | Lire |
+|---|---|
+| Installer et essayer pas à pas | [Tutoriels](docs/TUTORIELS.md) |
+| S'en servir tous les jours, réagir à une alerte | [Utilisation](docs/UTILISATION.md) |
+| Brancher sur le réseau, régler le pare-feu | [Réseau](docs/RESEAU.md) |
+| Connaître chaque réglage | [Configuration](docs/CONFIGURATION.md) |
+| Comprendre le verdict et les leurres | [Fonctionnement](docs/FONCTIONNEMENT.md) |
+| Réparer | [Dépannage](docs/DEPANNAGE.md) |
 
 ## Deux versions, un seul code
 
@@ -33,7 +47,7 @@ fait la redirection de port, il doit garder l'adresse source, sinon tous les vis
 |---|---|---|---|
 | `linux` | Serveur Linux | Ceux du tableau ci-dessus | Celle de la VM |
 | `windows` | Windows Server | Web, HTTPS, FTP, MSSQL, RDP ; en interne, aussi le partage et WinRM | Windows Server 2016 |
-| `controleur-ad` | Contrôleur de domaine | LDAP, Kerberos, RPC, catalogue global, RDP, web ; en interne, aussi le partage et WinRM | Windows Server 2016 |
+| `controleur-ad` | Contrôleur de domaine | LDAP, Kerberos, RPC, catalogue global, RDP, web ; en interne, aussi le DNS, le partage et WinRM | Windows Server 2016 |
 | `as400` | IBM i | Écran 5250, FTP, annuaire 449, serveurs hôtes, web | IBM i 7.1 |
 | `mainframe` | IBM z/OS | Écran 3270 (TSO), FTP, web | z/OS 1.9 |
 | `aix` | Unix IBM | SSH, telnet, FTP, web | AIX |
@@ -107,14 +121,14 @@ ssh -p 2200 -L 8099:127.0.0.1:8099 admin@honeypot
 **En ligne de commande** :
 
 ```bash
-sudo -u propolis python3 -I /opt/propolis/propolis.py rapport
+sudo propolis rapport
 ```
 
 ```bash
-sudo -u propolis python3 -I /opt/propolis/propolis.py blocage
+sudo propolis blocage
 ```
 
-La liste de blocage est à relire avant usage : en interne, elle peut contenir un poste victime. Rien n'est bloqué tout seul.
+La liste de blocage est à relire avant usage : en interne, elle peut contenir un poste victime. Rien n'est bloqué tout seul, sauf si vous branchez la [liste de blocage](docs/TUTORIELS.md#5-bloquer-automatiquement-les-attaquants).
 
 **Refaire le test de toute la chaîne** :
 
@@ -140,7 +154,8 @@ sudo systemctl start propolis-test
 - L'AS400 refuse toute connexion. Ses serveurs hôtes (446, 8470 à 8476) notent la demande et raccrochent : un vrai
   client IBM verra la différence. 
 - Aucune machine n'a été comparée à une vraie, délais de réponse compris. Les bannières viennent des signatures de `nmap`.
-- Le contrôleur AD n'a pas de DNS et n'écoute pas en UDP : un outil Kerberos doit passer par TCP.
+- Le contrôleur AD n'ouvre pas les ports 464, 593, 636, 3269 et 9389 d'un vrai, et refuse toute connexion LDAP.
+- Le DNS ne connaît que le faux domaine. DNS et Kerberos n'écoutent en UDP qu'en interne.
 - Labyrinthe : 6 dossiers de profondeur en SSH, 40 par le web.
 - Le HTTPS utilise un certificat auto-signé. Pour un vrai, remplacer `https.pem` et `https.key` dans `/var/lib/propolis/leurres`.
 - Le syslog part en UDP, sans chiffrement ni accusé de réception.

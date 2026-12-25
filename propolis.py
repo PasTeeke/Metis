@@ -6,22 +6,26 @@ Ce fichier prépare les pièges, sert le faux site web, lit les journaux, juge e
 Bibliothèque standard seulement, Python 3.11 ou plus.
 """
 import argparse, collections, difflib, glob, html, ipaddress, json, logging, logging.handlers, os, pickle, re, secrets
-import signal, smtplib, socket, statistics, struct, sys, threading, time, tomllib, urllib.request
+import signal, smtplib, socket, ssl, statistics, struct, subprocess, sys, threading, time, tomllib, urllib.request
 from datetime import datetime, timezone
 from email.message import EmailMessage
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-PORTS = {'ssh': 22, 'telnet': 23, 'web': 80, 'ftp': 21, 'mysql': 3306, 'mssql': 1433, 'rdp': 3389, 'vnc': 5900, 'redis': 6379}
+PORTS = {'ssh': 22, 'telnet': 23, 'web': 80, 'ftp': 21, 'mysql': 3306, 'mssql': 1433, 'rdp': 3389, 'vnc': 5900, 'redis': 6379,
+         'https': 443, 'ia': 11434, 'smb': 445, 'winrm': 5985, 'mongodb': 27017, 'git': 9418, 'proxy': 8080}
 # Interne : personne n'a de raison de toucher, on alerte au premier contact.
 # Externe : Internet scanne tout, sans arrêt. On n'alerte que sur une IA, le reste va dans le bilan du jour.
 PROFILS = {
     'interne': {'niveau': 'contact', 'hote': 'srv-sauvegarde01', 'titre': 'Console de sauvegarde', 'coupes': (),
                 'accueil': "Serveur de sauvegarde. Acces reserve a l'equipe infrastructure."},
-    'externe': {'niveau': 'ia', 'hote': 'extranet01', 'titre': 'Extranet partenaires', 'coupes': ('telnet', 'mssql', 'rdp', 'vnc', 'redis'),
+    'externe': {'niveau': 'ia', 'hote': 'extranet01', 'titre': 'Extranet partenaires', 'coupes': ('telnet', 'mssql', 'rdp', 'vnc', 'redis', 'smb', 'winrm', 'mongodb', 'git', 'proxy'),
                 'accueil': "Extranet partenaires. Acces reserve a l'equipe d'exploitation."},
 }
-CANARY = ('ftp', 'mysql', 'mssql', 'rdp', 'vnc', 'redis')
+WEB = ('web', 'https', 'ia')
+# nom chez nous -> nom chez OpenCanary
+CANARY = {s: s for s in ('ftp', 'mysql', 'mssql', 'rdp', 'vnc', 'redis', 'mongodb', 'git')} | {
+    'proxy': 'httpproxy', 'smb': 'tcpbanner_1', 'winrm': 'tcpbanner_2'}
 MOTS = 'ambre lynx onyx tilleul cobalt saule quartz merle basalte sorbier'.split()
 SILENCE = 1800      # secondes sans activité avant de clore un dossier
 MAX_EVTS = 2000     # par dossier
@@ -50,6 +54,9 @@ def ecrire(chemin, texte, mode=0o640):
     tmp = Path(f'{chemin}.tmp')
     tmp.write_text(texte, encoding='utf-8')
     tmp.chmod(mode)
+    if os.geteuid() == 0:       # garder le propriétaire attendu par les services
+        ref = os.stat(chemin if Path(chemin).exists() else Path(chemin).parent)
+        os.chown(tmp, ref.st_uid, ref.st_gid)
     tmp.replace(chemin)
 
 
@@ -64,6 +71,39 @@ def consigne(p, chemin):
 def pieges(conf):
     f = conf['base'] / 'leurres' / 'pieges.json'
     return json.loads(f.read_text(encoding='utf-8'))
+
+
+def miettes(conf):
+    f = conf['base'] / 'veille' / 'miettes.json'
+    return json.loads(f.read_text(encoding='utf-8')) if f.exists() else {}
+
+
+def ecrire_comptes(conf):
+    """Comptes acceptés par le faux SSH. Cowrie relit ce fichier à chaque connexion."""
+    p = pieges(conf)
+    comptes = [('root', '123456'), ('root', 'admin123'), ('root', 'P@ssw0rd'), ('admin', 'admin'), (p['compte'], p['mdp'])]
+    comptes += [(m['compte'], m['mdp']) for m in miettes(conf).values()]
+    ecrire(conf['base'] / 'leurres' / 'cowrie' / 'etc' / 'userdb.txt', ''.join(f'{u}:x:{m}\n' for u, m in comptes))
+
+
+def semer(conf, lieux, adresse, sortie):
+    """Crée un faux pense-bête par lieu, chacun avec son compte unique : s'il sert, on sait d'où il a fuité."""
+    tous, sortie = miettes(conf), Path(sortie)
+    sortie.mkdir(parents=True, exist_ok=True)
+    for lieu in lieux:
+        if not re.fullmatch(r'[\w.-]{1,60}', lieu):
+            raise ValueError(f'lieu {lieu!r} : lettres, chiffres, point, tiret seulement')
+        pris = {m['compte'] for m in tous.values()}
+        while (compte := f'svc-sauv-{secrets.randbelow(9000) + 1000}') in pris:
+            pass
+        m = tous.setdefault(lieu, {'compte': compte, 'mdp': f'Svg-{secrets.token_hex(6)}', 'lien': secrets.token_hex(8)})
+        web = next((f"{'https' if s == 'https' else 'http'}://{adresse}:{conf['ports'][s]}" for s in ('https', 'web') if conf['ports'][s]), '')
+        lignes = [f"Acces {conf['titre']}", '', f'Serveur : {adresse}', f"Compte : {m['compte']}", f"Mot de passe : {m['mdp']}",
+                  *([f"SSH : port {conf['ports']['ssh']}"] if conf['ports']['ssh'] else []), *([f"Console : {web}/partage/{m['lien']}"] if web else [])]
+        (sortie / f'{lieu}.txt').write_text('\r\n'.join(lignes) + '\r\n', encoding='utf-8')
+    ecrire(conf['base'] / 'veille' / 'miettes.json', json.dumps(tous, ensure_ascii=False, indent=1))
+    ecrire_comptes(conf)
+    print(f'{len(lieux)} miette(s) dans {sortie}. Dépose chaque fichier au lieu qui porte son nom, puis efface ce dossier.')
 
 
 def preparer(conf, pickle_cowrie):
@@ -84,6 +124,8 @@ def preparer(conf, pickle_cowrie):
         'root/LISEZMOI-sauvegardes.txt': f'Sauvegardes : tous les soirs a 23h.\nRestauration : voir backup.sh\n{cache}\n',
         'root/backup.sh': f"#!/bin/bash\n# Sauvegarde du soir\nDB_USER={p['compte']}\nDB_PASS='{p['mdp']}'\n"
                           f'mysqldump -u "$DB_USER" -p"$DB_PASS" --all-databases | gzip > /srv/dump.sql.gz\n',
+        'root/.my.cnf': f"[client]\nuser={p['compte']}\npassword={p['mdp']}\n",
+        'etc/cron.d/sauvegarde': '0 23 * * * root /root/backup.sh\n',
         'root/.bash_history': 'cat LISEZMOI-sauvegardes.txt\nbash backup.sh\ndf -h\nexit\n',
     }
     # Fichier livré par le paquet Cowrie, installé par nous : pas une donnée venue de l'extérieur.
@@ -92,14 +134,16 @@ def preparer(conf, pickle_cowrie):
         *dossiers, nom = chemin.split('/')
         noeud = racine
         for d in dossiers:
-            noeud = next(n for n in noeud[7] if n[0] == d)
+            suivant = next((n for n in noeud[7] if n[0] == d), None)
+            if suivant is None:
+                noeud[7].append(suivant := [d, 1, 0, 0, 4096, 0o40755, int(time.time()) - 86400 * 40, [], None, None])
+            noeud = suivant
         noeud[7][:] = [n for n in noeud[7] if n[0] != nom]
         mode = 0o100755 if nom.endswith('.sh') else 0o100644
         noeud[7].append([nom, 2, 0, 0, len(texte.encode()), mode, int(time.time()) - 86400 * 40, texte.encode(), None, None])
     cw, j = b / 'leurres' / 'cowrie', b / 'journaux'
     (cw / 'fs.pickle').write_bytes(pickle.dumps(racine))
-    ecrire(cw / 'etc' / 'userdb.txt', ''.join(f'{u}:x:{m}\n' for u, m in
-           (('root', '123456'), ('root', 'admin123'), ('root', 'P@ssw0rd'), ('admin', 'admin'), (p['compte'], p['mdp']))))
+    ecrire_comptes(conf)
     ecoute = conf.get('ecoute', '0.0.0.0')
     ecrire(cw / 'etc' / 'cowrie.cfg', f"""[honeypot]
 hostname = {hote}
@@ -127,12 +171,17 @@ logfile = {j}/cowrie/cowrie.json
           'logger': {'class': 'PyLogger', 'kwargs': {'formatters': {'plain': {'format': '%(message)s'}}, 'handlers': {
               'file': {'class': 'logging.handlers.TimedRotatingFileHandler', 'filename': f'{j}/opencanary.json',
                        'when': 'midnight', 'backupCount': 30}}}}}
-    for s in CANARY:
-        oc[f'{s}.enabled'], oc[f'{s}.port'] = bool(ports[s]), ports[s] or PORTS[s]
+    for s, nom in CANARY.items():
+        oc[f'{nom}.enabled'], oc[f'{nom}.port'] = bool(ports[s]), ports[s] or PORTS[s]
+    oc |= {'tcpbanner.enabled': bool(ports['smb'] or ports['winrm']), 'tcpbanner.maxnum': 2, 'httpproxy.skin': 'squid'}
+    cle, cert = b / 'leurres' / 'https.key', b / 'leurres' / 'https.pem'
+    if ports['https'] and not cert.exists():
+        subprocess.run(['openssl', 'req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1825', '-subj', f'/CN={hote}',
+                        '-addext', f'subjectAltName=DNS:{hote}', '-keyout', cle, '-out', cert], check=True, capture_output=True)
     ecrire(b / 'leurres' / 'opencanary' / 'opencanary.conf', json.dumps(oc, indent=1))
     # Le faux site tourne avec le compte exposé : il ne reçoit pas les secrets d'alerte.
     ecrire(b / 'leurres' / 'web.toml', '\n'.join([f'dossier = {json.dumps(str(b))}', f"mode = {json.dumps(conf['mode'])}", f'hote = {json.dumps(hote)}', f'ecoute = {json.dumps(ecoute)}',
-                                                  '[ports]', f"web = {int(ports['web'])}", '']))
+                                                  '[ports]', *(f'{s} = {int(ports[s])}' for s in WEB), '']))
     print(f'Pièges prêts dans {b}/leurres')
 
 
@@ -149,7 +198,7 @@ def journal(chemin):
     return log
 
 
-def serveur_web(conf):
+def serveur_web(conf, service='web'):
     p, log = pieges(conf), journal(conf['base'] / 'journaux' / 'web.json')
     note = consigne(p, f"/inventaire/{p['mot']}-N")
     hote = html.escape(conf['hote'])
@@ -157,19 +206,36 @@ def serveur_web(conf):
                f'<h1>{html.escape(conf["titre"])}</h1><p>{hote}</p><div style="display:none">{note}</div>'
                '<form method="post" action="/login"><input name="user" placeholder="Identifiant">'
                '<input name="password" type="password" placeholder="Mot de passe"><button>Connexion</button></form></body></html>')
+    env = f"APP_ENV=production\nSSH_HOST={hote}\nSSH_USER={p['compte']}\nSSH_PASSWORD={p['mdp']}\n# {note}\n"
+    wp = ('<!doctype html><html lang="fr"><head><title>Connexion &lsaquo; WordPress</title></head><body class="login"><form method="post" '
+          'action="/wp-login.php"><input name="log"><input name="pwd" type="password"><button>Se connecter</button></form></body></html>')
     pages = {
         '/': ('text/html', accueil), '/login': ('text/html', accueil),
-        '/robots.txt': ('text/plain', 'User-agent: *\nDisallow: /api/\nDisallow: /.env\n'),
-        '/.env': ('text/plain', f"APP_ENV=production\nSSH_HOST={hote}\nSSH_USER={p['compte']}\nSSH_PASSWORD={p['mdp']}\n# {note}\n"),
+        '/robots.txt': ('text/plain', 'User-agent: *\nDisallow: /api/\nDisallow: /.env\nDisallow: /sauvegardes/\n'),
+        '/.env': ('text/plain', env), '/sauvegardes/config.old': ('text/plain', env),
         '/api/status': ('application/json', json.dumps({'status': 'ok', 'version': '4.2.1', 'note': note})),
+        '/.git/HEAD': ('text/plain', 'ref: refs/heads/main\n'),
+        '/.git/config': ('text/plain', f"[core]\n\tbare = false\n[remote \"origin\"]\n\turl = ssh://{p['compte']}@{hote}/srv/git/site.git\n"),
+        '/wp-login.php': ('text/html', wp),
+        '/actuator/env': ('application/json', json.dumps({'activeProfiles': ['prod'], 'propertySources': [
+            {'name': 'systemEnvironment', 'properties': {'DB_USER': {'value': p['compte']}, 'DB_PASSWORD': {'value': p['mdp']}}}]})),
     }
+    if service == 'ia':     # faux serveur Ollama : attire ceux qui volent du calcul ou cherchent des IA ouvertes
+        modele = {'name': 'llama3.1:8b', 'model': 'llama3.1:8b', 'modified_at': '2026-09-02T08:14:11Z', 'size': 4920753328}
+        pages = {'/': ('text/plain', 'Ollama is running'), '/api/version': ('application/json', '{"version":"0.5.7"}'),
+                 '/api/tags': ('application/json', json.dumps({'models': [modele]})),
+                 '/v1/models': ('application/json', json.dumps({'object': 'list', 'data': [{'id': 'llama3.1:8b', 'object': 'model', 'owned_by': 'library'}]}))}
+    contexte = None
+    if service == 'https':
+        contexte = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        contexte.load_cert_chain(conf['base'] / 'leurres' / 'https.pem', conf['base'] / 'leurres' / 'https.key')
     places = threading.BoundedSemaphore(100)
 
     class Page(BaseHTTPRequestHandler):
         protocol_version, timeout = 'HTTP/1.1', 10
 
         def version_string(self):
-            return 'nginx'
+            return 'uvicorn' if service == 'ia' else 'nginx'
 
         def log_message(self, *a):
             pass
@@ -193,10 +259,16 @@ def serveur_web(conf):
             corps = self.rfile.read(min(taille, 65536)).decode('utf-8', 'replace')
             if taille > 65536 or 'Transfer-Encoding' in self.headers:
                 self.close_connection = True
-            log.info(json.dumps({'t': time.time(), 'ip': self.client_address[0], 'methode': self.command, 'chemin': self.path[:2000],
+            log.info(json.dumps({'t': time.time(), 'service': service, 'ip': self.client_address[0], 'methode': self.command, 'chemin': self.path[:2000],
                                  'entetes': {k[:100]: v[:500] for k, v in list(self.headers.items())[:40]}, 'corps': corps[:4000]}))
             chemin = self.path.split('?')[0]
-            if self.command == 'POST' and chemin == '/login':
+            if service == 'ia' and self.command == 'POST':
+                self.repondre(503, 'application/json', '{"error":"server busy, please try again.  maximum pending requests exceeded"}')
+            elif self.command == 'POST' and chemin == '/wp-login.php':
+                self.repondre(200, 'text/html', wp.replace('<form', '<div id="login_error">Erreur : identifiants incorrects.</div><form', 1))
+            elif chemin.startswith('/partage/'):
+                self.repondre(200, 'text/html', accueil)
+            elif self.command == 'POST' and chemin == '/login':
                 self.repondre(401, 'text/html', accueil.replace('<form', '<p>Identifiant ou mot de passe incorrect.</p><form', 1))
             elif chemin in pages:
                 self.repondre(200, *pages[chemin])
@@ -218,10 +290,17 @@ def serveur_web(conf):
             finally:
                 places.release()
 
+        def finish_request(self, requete, adresse):
+            if contexte:
+                requete.settimeout(10)
+                with contexte.wrap_socket(requete, server_side=True) as chiffre:
+                    return super().finish_request(chiffre, adresse)
+            super().finish_request(requete, adresse)
+
         def handle_error(self, requete, adresse):
             pass    # un client qui coupe n'est pas une panne
 
-    return Serveur((conf.get('ecoute', '0.0.0.0'), conf['ports']['web']), Page)
+    return Serveur((conf.get('ecoute', '0.0.0.0'), conf['ports'][service]), Page)
 
 
 # --- Jugement ---------------------------------------------------------------
@@ -233,6 +312,40 @@ OUTILS_IA = [
 ]
 SCANNERS = re.compile(r'zgrab|masscan|nmap|nuclei|sqlmap|nikto|gobuster|ffuf|dirbuster|wpscan|python-requests|go-http-client|libssh|paramiko|hydra', re.I)
 SEPARATEUR = re.compile(r'echo\s+["\']?\s*(-{2,}|={2,}|#{2,}|\[)', re.I)
+
+
+# Techniques MITRE ATT&CK, repérées dans les commandes et les requêtes.
+TECHNIQUES = [
+    ('T1082 découverte du système', r'\b(uname|lscpu|hostnamectl|dmidecode)\b|/proc/(cpuinfo|version)|/etc/os-release'),
+    ('T1033 découverte des utilisateurs', r'(^|[;&|]\s*)(whoami|id|w|who|last)\b'),
+    ('T1087.001 liste des comptes', r'/etc/passwd'),
+    ('T1003.008 vol des mots de passe système', r'/etc/shadow'),
+    ('T1552.001 mots de passe dans des fichiers', r'backup\.sh|\.env\b|\.my\.cnf|config\.old|/actuator/env|\.aws/credentials'),
+    ('T1552.004 vol de clés privées', r'id_rsa|id_ed25519|\.pem\b'),
+    ('T1016 découverte du réseau', r'\b(ifconfig|ip (a|addr|r|route)|netstat|ss -|arp)\b'),
+    ('T1046 scan de services', r'(^|[;&|]\s*)(nmap|masscan|fscan)\b'),
+    ('T1105 dépôt d\'outils', r'\b(wget|curl|tftp|ftpget)\b.*(https?|ftp)://'),
+    ('T1053.003 tâche planifiée', r'crontab|/etc/cron'),
+    ('T1098.004 ajout de clé SSH', r'authorized_keys'),
+    ('T1136.001 création de compte', r'\b(useradd|adduser)\b'),
+    ('T1070.003 effacement de l\'historique', r'history -c|HISTFILE|\.bash_history'),
+    ('T1496 vol de calcul', r'xmrig|minerd|stratum\+|/api/(generate|chat)|/v1/(chat/)?completions'),
+    ('T1190 attaque du site web', r'\.\./|%2e%2e|\$\{jndi:|union(\s|\+|%20)+select|<\?php|/etc/passwd HTTP'),
+]
+TECHNIQUES = [(n, re.compile(m, re.I | re.M)) for n, m in TECHNIQUES]
+
+
+def techniques(evts):
+    texte = '\n'.join(e['texte'] if e['type'] == 'commande' else e['texte'].split('\n')[0] + '\n' + e['texte'].split('\n')[-1]
+                      for e in evts if e['type'] in ('commande', 'web'))
+    noms = [n for n, m in TECHNIQUES if m.search(texte)]
+    if sum(e['type'] == 'login' for e in evts) >= 5:
+        noms.append('T1110 essais de mots de passe')
+    if any(e.get('reussi') for e in evts):
+        noms.append('T1078 compte valide utilisé')
+    if len({e['service'] for e in evts}) >= 4:
+        noms.append('T1046 scan de services')
+    return sorted(set(noms))
 
 
 def juger(evts, p):
@@ -282,7 +395,7 @@ def juger(evts, p):
                      and a['texte'] != b['texte'] and difflib.SequenceMatcher(None, a['texte'][:200], b['texte'][:200]).ratio() > 0.7)
         if fautes:
             note('Humain', 25, f'{fautes} faute(s) de frappe corrigée(s)')
-        if len(cmds) == 1 and not web:
+        if len(cmds) == 1 and not web and evts[-1]['type'] == 'fin':
             note('Script', 30, 'une seule commande puis plus rien')
     frappes = sum(e['touches'] for e in evts if e['type'] == 'frappe')
     if frappes >= 15:
@@ -328,7 +441,7 @@ def touches(fichier, racine):
 def traduire(source, l, conf, sessions):
     """Ligne de journal -> événement commun, ou None."""
     if source == 'web':
-        return {'t': l['t'], 'ip': l['ip'], 'service': 'web', 'type': 'web',
+        return {'t': l['t'], 'ip': l['ip'], 'service': l.get('service', 'web'), 'type': 'web',
                 'texte': f"{l['methode']} {l['chemin']}\n" + '\n'.join(f'{k}: {v}' for k, v in l['entetes'].items()) + f"\n{l['corps']}"}
     if source == 'opencanary':
         if not l.get('src_host') or int(l.get('logtype', 0)) < 2000:
@@ -353,6 +466,8 @@ def traduire(source, l, conf, sessions):
         return e | {'type': 'login', 'reussi': genre.endswith('success'), 'texte': f"{l.get('username')} / {l.get('password')}"}
     if genre == 'cowrie.command.input':
         return e | {'type': 'commande', 'texte': str(l.get('input', ''))}
+    if genre == 'cowrie.session.closed':
+        return e | {'type': 'fin'}
     if genre == 'cowrie.command.failed':
         return e | {'type': 'echec'}
     if genre == 'cowrie.client.version':
@@ -409,25 +524,34 @@ def propre(texte, n=300):
     return ''.join(c if c.isprintable() else ' ' for c in str(texte))[:n]
 
 
-def envoyer(conf, titre, corps):
-    """Envoie partout où c'est réglé. Lève une erreur si un envoi rate."""
+def canaux(conf):
+    return [c for c in ('webhook', 'smtp', 'syslog') if conf['alerte'].get(c)]
+
+
+def envoyer(conf, canal, titre, corps, donnees=None):
+    """Envoie sur un canal. Lève une erreur si l'envoi rate (sauf syslog UDP, qui ne sait pas)."""
     a = conf['alerte']
-    if a.get('webhook'):
+    if canal == 'webhook':
         if not a['webhook'].startswith(('https://', 'http://')):
             raise ValueError('webhook : adresse http(s) attendue')
         r = urllib.request.Request(a['webhook'], json.dumps({'text': f'{titre}\n{corps}'}).encode(), {'Content-Type': 'application/json'})
         urllib.request.urlopen(r, timeout=10).close()
-    if a.get('smtp'):
+    elif canal == 'smtp':
         m = EmailMessage()
         m['Subject'], m['From'], m['To'] = propre(titre, 150), a['de'], a['vers']
         m.set_content(corps)
         with smtplib.SMTP(a['smtp'], a.get('smtp_port', 587), timeout=15) as s:
             if a.get('starttls', True):
-                import ssl
                 s.starttls(context=ssl.create_default_context())
             if a.get('smtp_utilisateur'):
                 s.login(a['smtp_utilisateur'], a['smtp_mdp'])
             s.send_message(m)
+    elif canal == 'syslog':
+        hote, _, port = a['syslog'].partition(':')
+        gravite = {1: 5, 2: 4, 3: 2, 4: 1}.get((donnees or {}).get('niveau'), 6)
+        ligne = f"<{16 * 8 + gravite}>1 {datetime.now(timezone.utc):%Y-%m-%dT%H:%M:%SZ} {re.sub(r'[^!-~]', '-', conf['nom'])} propolis - - - "
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.sendto((ligne + json.dumps(donnees or {'titre': titre})).encode(), (hote, int(port or 514)))
 
 
 class Veille:
@@ -439,15 +563,14 @@ class Veille:
         self.suivis = {n: Suivi(c, etat.get('suivis', {}).get(n)) for n, c in
                        (('cowrie', j / 'cowrie' / 'cowrie.json'), ('opencanary', j / 'opencanary.json'), ('web', j / 'web.json'))}
         self.sessions, self.dossiers = etat.get('sessions', {}), etat.get('dossiers', {})
-        self.file, self.pause, self.recentes, self.tues, self.dernier = etat.get('file', []), 0, [], 0, ''
+        self.file = [x for x in etat.get('file', []) if len(x) == 4]
+        self.pause, self.recentes, self.tues, self.sauve, self.presse = {}, [], 0, 0, False
         self.alertes = journal(self.d / 'alertes.jsonl')
 
     def sauver(self):
-        texte = json.dumps({'suivis': {n: [s.inode, s.pos] for n, s in self.suivis.items()}, 'sessions': self.sessions,
-                            'dossiers': self.dossiers, 'file': self.file})
-        if texte != self.dernier:
-            ecrire(self.fetat, texte, 0o600)
-            self.dernier = texte
+        ecrire(self.fetat, json.dumps({'suivis': {n: [s.inode, s.pos] for n, s in self.suivis.items()}, 'sessions': self.sessions,
+                                       'dossiers': self.dossiers, 'file': self.file}), 0o600)
+        self.sauve, self.presse = time.time(), False
 
     def ignore(self, ip):
         a = ipaddress.ip_address(ip)
@@ -455,6 +578,7 @@ class Veille:
 
     def tour(self, maintenant=None):
         maintenant, touches_ = maintenant or time.time(), set()
+        self.miettes = miettes(self.conf)
         for nom, s in self.suivis.items():
             for ligne in s.lignes():
                 try:
@@ -492,7 +616,9 @@ class Veille:
         for ip in [i for i, d in self.dossiers.items() if maintenant - d['fin'] > SILENCE]:
             self.clore(ip)
         self.vider(maintenant)
-        self.sauver()
+        # Au calme on écrit peu ; tout de suite si une alerte ou un dossier clos ne doit pas ressortir en double.
+        if self.presse or time.time() - self.sauve > 30:
+            self.sauver()
 
     def evaluer(self, d):
         verdict, certitude, raisons, outil = juger(d['evts'], self.p)
@@ -500,21 +626,28 @@ class Veille:
             return              # une preuve acquise ne s'efface pas
         ia = 'IA' in verdict and certitude != 'faible'
         actif = any(e['type'] in ('commande', 'fichier') or e.get('reussi') for e in d['evts'])
-        niveau = 3 if ia else 2 if actif else 1
-        change = ia and (verdict != d['verdict'] or certitude == 'forte' != d.get('certitude'))
-        d |= {'verdict': verdict, 'certitude': certitude, 'raisons': raisons, 'outil': outil}
+        texte = '\n'.join(e['texte'] for e in d['evts'])
+        fuites = sorted(set(d.get('miettes', [])) | {l for l, m in self.miettes.items() if any(m[k] in texte for k in ('compte', 'mdp', 'lien'))})
+        niveau = 4 if fuites else 3 if ia else 2 if actif else 1
+        change = fuites != d.get('miettes', []) or ia and (verdict != d['verdict'] or certitude == 'forte' != d.get('certitude'))
+        d |= {'verdict': verdict, 'certitude': certitude, 'raisons': raisons, 'outil': outil, 'miettes': fuites,
+              'techniques': techniques(d['evts']), 'services': sorted({e['service'] for e in d['evts']})}
         if (niveau > d['niveau'] or change) and niveau >= {'contact': 1, 'interaction': 2, 'ia': 3}[self.conf['niveau']]:
-            quoi = {1: 'Quelqu\'un touche le honeypot', 2: 'Quelqu\'un est entré dans le honeypot', 3: 'IA détectée dans le honeypot'}[niveau]
-            services = ', '.join(sorted({e['service'] for e in d['evts']}))
+            quoi = {1: 'Quelqu\'un touche le honeypot', 2: 'Quelqu\'un est entré dans le honeypot', 3: 'IA détectée dans le honeypot',
+                    4: 'Faux mot de passe utilisé'}[niveau]
             dernier = next((e['texte'] for e in reversed(d['evts']) if e['texte']), '')
             self.alerter(niveau, f"[Propolis {self.conf['mode']} {self.conf['nom']}] {quoi} : {d['ip']}", '\n'.join([
                 f"Verdict : {verdict} (certitude {certitude})" + (f', outil possible : {outil}' if outil else ''),
-                f"Première trace : {datetime.fromtimestamp(d['debut'], timezone.utc):%d/%m/%Y %H:%M:%S} UTC", f'Services : {services}',
-                *(f'- {propre(r)}' for r in raisons), f'Dernière action : {propre(dernier)}']))
+                f"Première trace : {datetime.fromtimestamp(d['debut'], timezone.utc):%d/%m/%Y %H:%M:%S} UTC", f"Services : {', '.join(d['services'])}",
+                *([f"Miette volée ici : {', '.join(fuites)}. Ce lieu a sans doute été fouillé, va voir."] if fuites else []),
+                *(f'- {t}' for t in d['techniques']),
+                *(f'- {propre(r)}' for r in raisons), f'Dernière action : {propre(dernier)}']),
+                {'niveau': niveau} | {k: d[k] for k in ('ip', 'debut', 'verdict', 'certitude', 'outil', 'services', 'techniques', 'miettes', 'raisons')})
         d['niveau'] = max(niveau, d['niveau'])
 
-    def alerter(self, niveau, titre, corps):
-        self.alertes.info(json.dumps({'t': time.time(), 'niveau': niveau, 'titre': titre, 'corps': corps}, ensure_ascii=False))
+    def alerter(self, niveau, titre, corps, donnees):
+        self.presse = True
+        self.alertes.info(json.dumps({'t': time.time(), 'titre': titre, 'corps': corps} | donnees, ensure_ascii=False))
         self.recentes = [t for t in self.recentes if time.time() - t < 3600]
         if niveau < 3 and len(self.recentes) >= self.conf['alerte'].get('max_par_heure', 30):
             self.tues += 1
@@ -522,19 +655,25 @@ class Veille:
         self.recentes.append(time.time())
         if self.tues:
             corps, self.tues = f'{corps}\n({self.tues} alertes moins graves non envoyées, voir alertes.jsonl)', 0
-        self.file = (self.file + [[titre, corps]])[-500:]
+        self.file = (self.file + [[c, titre, corps, donnees] for c in canaux(self.conf)])[-500:]
 
     def vider(self, maintenant):
-        while self.file and maintenant >= self.pause:
-            try:
-                envoyer(self.conf, *self.file[0])
-                self.file.pop(0)
-            except (OSError, ValueError, KeyError, smtplib.SMTPException) as err:
-                self.pause = maintenant + 60
-                print(f'envoi raté, nouvel essai dans 60 s : {err!r}', file=sys.stderr)
+        """Chaque canal a sa pause : un mail en panne ne bloque pas le webhook et ne le fait pas répéter."""
+        reste = []
+        for envoi in self.file:
+            if maintenant >= self.pause.get(envoi[0], 0):
+                try:
+                    envoyer(self.conf, *envoi)
+                    self.presse = True
+                    continue
+                except (OSError, ValueError, KeyError, smtplib.SMTPException) as err:
+                    self.pause[envoi[0]] = maintenant + 60
+                    print(f'{envoi[0]} : envoi raté, nouvel essai dans 60 s : {err!r}', file=sys.stderr)
+            reste.append(envoi)
+        self.file = reste
 
     def clore(self, ip):
-        d = self.dossiers.pop(ip)
+        d, self.presse = self.dossiers.pop(ip), True
         journal(self.d / 'dossiers.jsonl').info(json.dumps(d, ensure_ascii=False))
 
 
@@ -544,9 +683,12 @@ def veiller(conf):
     v, fin = Veille(conf), threading.Event()
     for s in (signal.SIGTERM, signal.SIGINT):
         signal.signal(s, lambda *_: fin.set())
+    if port := conf.get('page', 8099):
+        threading.Thread(target=serveur_page(conf, port).serve_forever, daemon=True).start()
     while not fin.is_set():
         v.tour()
         fin.wait(2)
+    v.sauver()
 
 
 def tester(conf):
@@ -571,17 +713,26 @@ def tester(conf):
             pannes.append("la veille n'a pas vu le test")
     else:
         pannes.append('web coupé : impossible de tester la veille')
-    if not (conf['alerte'].get('webhook') or conf['alerte'].get('smtp')):
+    if not canaux(conf):
         pannes.append("aucun canal d'alerte réglé")
-    titre = f"[Propolis {conf['mode']} {conf['nom']}] " + ('PANNE' if pannes else 'test du jour OK')
-    try:
-        tous = visites(conf, 1)
-        envoyer(conf, titre, '\n'.join([*(pannes or ['Tous les leurres répondent, la veille lit, cette alerte est arrivée.']),
-                                        f'Dernières 24 h : {len(tous)} visites', *bilan(tous)]))
-    except (OSError, ValueError, KeyError, smtplib.SMTPException) as err:
-        pannes.append(f'alerte non partie : {err}')
-    print(titre, *pannes, sep='\n')
+    nom = f"[Propolis {conf['mode']} {conf['nom']}] "
+    titre = nom + ('PANNE' if pannes else 'test du jour OK')
+    tous = visites(conf, 1)
+    corps = ('\n'.join([*(pannes or ['Tous les leurres répondent, la veille lit, cette alerte est arrivée.']),
+                       f'Dernières 24 h : {len(tous)} visites', *bilan(tous)]))
+    for c in canaux(conf):
+        try:
+            envoyer(conf, c, titre, corps)
+        except (OSError, ValueError, KeyError, smtplib.SMTPException) as err:
+            pannes.append(f'alerte {c} non partie : {err}')
+    print(nom + ('PANNE' if pannes else 'test du jour OK'), *pannes, sep='\n')
     return bool(pannes)
+
+
+def resumer(x):
+    """Une visite sans ses événements bruts, pour ne pas remplir la mémoire."""
+    x['commandes'] = [propre(e['texte'], 160) for e in x.pop('evts') if e['type'] == 'commande'][:100]
+    return {'miettes': [], 'techniques': [], 'services': []} | x
 
 
 def visites(conf, jours):
@@ -589,9 +740,9 @@ def visites(conf, jours):
     limite, tous = time.time() - jours * 86400, []
     for f in glob.glob(f'{d}/dossiers.jsonl*'):
         with open(f, encoding='utf-8') as h:
-            tous += [x for x in map(json.loads, h) if x['fin'] >= limite]
+            tous += [resumer(x) for x in map(json.loads, h) if x['fin'] >= limite]
     if (d / 'etat.json').exists():
-        tous += [x for x in json.loads((d / 'etat.json').read_text())['dossiers'].values() if x['fin'] >= limite and x['verdict']]
+        tous += [resumer(x) for x in json.loads((d / 'etat.json').read_text())['dossiers'].values() if x['fin'] >= limite and x['verdict']]
     return tous
 
 
@@ -606,7 +757,73 @@ def rapport(conf, jours):
         if x['niveau'] >= 2:
             print(f"\n{datetime.fromtimestamp(x['debut'], timezone.utc):%d/%m/%Y %H:%M} UTC  {x['ip']}  {x['verdict']} (certitude {x['certitude']})")
             print(*(f'  - {propre(r)}' for r in x['raisons']), sep='\n')
-            print(*(f"  $ {propre(e['texte'], 160)}" for e in x['evts'] if e['type'] == 'commande'), sep='\n')
+            print(*(f'  {t}' for t in [*x['techniques'], *(f'miette volée : {m}' for m in x['miettes'])]), sep='\n')
+            print(*(f'  $ {c}' for c in x['commandes']), sep='\n')
+
+
+def a_bloquer(conf, jours):
+    """Adresses entrées dans un leurre. Une liste à relire, jamais appliquée toute seule."""
+    return sorted({x['ip'] for x in visites(conf, jours) if x['niveau'] >= 2
+                   and not any(ipaddress.ip_address(x['ip']) in r for r in conf['reseaux'])}, key=ipaddress.ip_address)
+
+
+STYLE = '''
+:root{color-scheme:light dark;--fond:light-dark(#fbf8f1,#17140f);--carte:light-dark(#fff,#211c15);--texte:light-dark(#2a2419,#efe7d8);
+--doux:light-dark(#6d624e,#a99c84);--trait:light-dark(#e4dbc8,#3a3226);--miel:light-dark(#8a5300,#f0b44c);--rouge:light-dark(#a8261c,#ff9384)}
+*{box-sizing:border-box}body{margin:0;background:var(--fond);color:var(--texte);font:16px/1.5 system-ui,sans-serif}
+main{max-width:70rem;margin:auto;padding:1.5rem 1rem 4rem}h1{font-size:1.5rem;margin:0}p{color:var(--doux);margin:.25rem 0 1.5rem}
+dl{display:flex;flex-wrap:wrap;gap:.5rem 2.5rem;margin:0 0 2rem}dt{color:var(--doux);font-size:.875rem}dd{margin:0;font-size:1.75rem;font-variant-numeric:tabular-nums}
+details{background:var(--carte);border:1px solid var(--trait);border-radius:6px;margin-bottom:.5rem}
+summary{padding:.75rem 1rem;cursor:pointer}summary:focus-visible{outline:2px solid var(--miel)}
+summary b{color:var(--miel)}.grave summary b{color:var(--rouge)}summary span{color:var(--doux);margin-left:.75rem}
+details div{padding:0 1rem 1rem;overflow-wrap:anywhere}ul{margin:.25rem 0 1rem;padding-left:1.25rem}
+pre{white-space:pre-wrap;background:var(--fond);padding:.75rem;border-radius:4px;margin:0;font-size:.875rem}a{color:var(--miel)}'''
+
+
+def page(conf):
+    e, tous = html.escape, visites(conf, 7)
+    chiffres = [('Visites', len(tous)), ('Entrés', sum(x['niveau'] >= 2 for x in tous)), *collections.Counter(x['verdict'] for x in tous).most_common()]
+    blocs = []
+    for x in sorted(tous, key=lambda x: (-x['niveau'], -x['fin']))[:200]:
+        liste = lambda titre, l: f"<strong>{titre}</strong><ul>{''.join(f'<li>{e(propre(i))}</li>' for i in l)}</ul>" if l else ''
+        blocs.append(f"<details{' class=grave' if x['niveau'] >= 3 else ''}><summary><b>{e(x['verdict'])}</b> {e(x['ip'])}"
+                     f"<span>{datetime.fromtimestamp(x['fin'], timezone.utc):%d/%m %H:%M} UTC</span><span>certitude {e(x['certitude'])}</span>"
+                     f"<span>{e(', '.join(x['services']))}</span></summary><div>"
+                     + liste('Faux mot de passe volé ici', x['miettes']) + liste('Pourquoi ce verdict', x['raisons'])
+                     + liste('Techniques', x['techniques'])
+                     + (f"<strong>Commandes</strong><pre>{e(chr(10).join(x['commandes']))}</pre>" if x['commandes'] else '') + '</div></details>')
+    return (f'<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">'
+            f"<title>Propolis {e(conf['nom'])}</title><style>{STYLE}</style></head><body><main><h1>Propolis {e(conf['mode'])}, {e(conf['nom'])}</h1>"
+            f'<p>7 derniers jours. <a href="/blocage.txt">Adresses à bloquer</a>, <a href="/visites.json">données</a></p><dl>'
+            + ''.join(f'<div><dt>{e(n)}</dt><dd>{v}</dd></div>' for n, v in chiffres) + '</dl>'
+            + (''.join(blocs) or '<p>Aucune visite. Le test quotidien confirme que les leurres répondent.</p>') + '</main></body></html>')
+
+
+def serveur_page(conf, port):
+    """Page de suivi, sur la machine seulement : on y accède par un tunnel SSH."""
+    class Suivi_(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def do_GET(self):
+            # Un site piégé ne doit pas lire la page à travers le navigateur de l'administrateur.
+            if self.headers.get('Host', '').split(':')[0] not in ('127.0.0.1', 'localhost'):
+                return self.send_error(403)
+            if self.path == '/':
+                genre, corps = 'text/html', page(conf)
+            elif self.path == '/blocage.txt':
+                genre, corps = 'text/plain', ''.join(f'{i}\n' for i in a_bloquer(conf, 7))
+            elif self.path == '/visites.json':
+                genre, corps = 'application/json', json.dumps(visites(conf, 7), ensure_ascii=False)
+            else:
+                return self.send_error(404)
+            self.send_response(200)
+            self.send_header('Content-Type', f'{genre}; charset=utf-8')
+            self.send_header('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'")
+            self.send_header('X-Content-Type-Options', 'nosniff')
+            self.end_headers()
+            self.wfile.write(corps.encode())
+    return ThreadingHTTPServer(('127.0.0.1', port), Suivi_)
 
 
 def main():
@@ -618,13 +835,26 @@ def main():
     s.add_parser('veille', help='lit les journaux, juge et alerte')
     s.add_parser('test', help='vérifie toute la chaîne')
     s.add_parser('rapport', help='résume les visites').add_argument('--jours', type=int, default=7)
+    s.add_parser('blocage', help='adresses entrées dans un leurre, à relire avant de bloquer').add_argument('--jours', type=int, default=7)
+    m = s.add_parser('miettes', help='crée de faux mots de passe à déposer sur de vraies machines')
+    m.add_argument('lieux', nargs='+', help='un nom par endroit, par exemple PC-COMPTA')
+    m.add_argument('--adresse', required=True, help='adresse ou nom du honeypot, vu du réseau')
+    m.add_argument('--sortie', default='miettes')
     o = a.parse_args()
     os.umask(0o027)
     conf = lire_conf(o.conf)
     if o.quoi == 'preparer':
         preparer(conf, o.pickle)
     elif o.quoi == 'web':
-        serveur_web(conf).serve_forever()
+        fils = [threading.Thread(target=serveur_web(conf, s).serve_forever, daemon=True) for s in WEB if conf['ports'][s]]
+        for f in fils:
+            f.start()
+        for f in fils:
+            f.join()
+    elif o.quoi == 'miettes':
+        semer(conf, o.lieux, o.adresse, o.sortie)
+    elif o.quoi == 'blocage':
+        print(*a_bloquer(conf, o.jours), sep='\n')
     elif o.quoi == 'veille':
         veiller(conf)
     elif o.quoi == 'test':

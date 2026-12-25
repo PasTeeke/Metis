@@ -4,10 +4,13 @@ Un honeypot qui attire l'intrus, dit si c'est un **humain, un script ou une IA**
 
 ## Ce qu'il fait
 
-- Faux SSH et Telnet (Cowrie), faux FTP, MySQL, MSSQL, RDP, VNC, Redis (OpenCanary), fausse console web.
-- Pièges reliés entre eux : le site laisse traîner un mot de passe, qui ouvre le faux SSH.
-- Alerte par webhook ou mail, avec le verdict et ses raisons.
-- Chaque jour, il touche ses propres leurres et vérifie que l'alerte part. Sans message quotidien, il y a une panne.
+- **15 leurres** : SSH, Telnet (Cowrie), FTP, MySQL, MSSQL, RDP, VNC, Redis, MongoDB, Git, proxy, SMB, WinRM (OpenCanary),
+  fausse console web en HTTP et HTTPS, faux serveur d'IA (Ollama).
+- **Pièges reliés entre eux** : le site laisse traîner un mot de passe, qui ouvre le faux SSH.
+- **Miettes** : faux mots de passe à déposer sur tes vraies machines. Si l'un sert, tu sais laquelle a été fouillée.
+- **Alertes** par webhook, mail et syslog (SIEM), avec le verdict, ses raisons et les techniques MITRE ATT&CK.
+- **Page de suivi** et liste d'adresses à bloquer.
+- **Test quotidien** : il touche ses propres leurres et vérifie que l'alerte part. Sans message quotidien, il y a une panne.
 
 ## Deux versions, un seul code
 
@@ -15,8 +18,8 @@ Un honeypot qui attire l'intrus, dit si c'est un **humain, un script ou une IA**
 |---|---|---|
 | Où | Dans le réseau de l'entreprise | Exposé sur Internet |
 | Se fait passer pour | Serveur de sauvegarde | Extranet partenaires |
-| Leurres | Tous | SSH, web, FTP, MySQL |
-| Alerte immédiate | Dès le premier contact | Seulement si une IA est repérée |
+| Leurres | Tous | SSH, web, HTTPS, FTP, MySQL, faux serveur d'IA |
+| Alerte immédiate | Dès le premier contact | IA repérée ou miette utilisée |
 | Reste des visites | Dans l'alerte | Dans le bilan du jour |
 
 Une VM par version. L'externe va dans une DMZ sans aucun accès au réseau interne. Si un pare-feu
@@ -51,13 +54,40 @@ sudo ./install.sh interne
 3. Régler l'alerte dans `/etc/propolis.toml`.
 4. Relancer la même commande. Une alerte de test doit arriver.
 
-Voir les visites des 7 derniers jours :
+Après une mise à jour du code, relancer `sudo ./install.sh` : les pièges et les journaux sont gardés.
+Pour tout retirer : `sudo ./desinstaller.sh` (ajouter `--tout` pour effacer aussi les journaux).
+
+## S'en servir
+
+**Semer des miettes** (un nom par endroit) :
+
+```bash
+sudo python3 -I /opt/propolis/propolis.py miettes PC-COMPTA SRV-RH --adresse srv-sauvegarde01 --sortie /root/miettes
+```
+
+Déposer chaque fichier au lieu qui porte son nom, à un endroit où seul un fouineur ira. Prévenir les personnes
+qui gèrent ces machines. Ces comptes n'existent que dans le honeypot : ne pas les créer dans l'Active Directory.
+
+**Page de suivi** : elle n'écoute que sur la machine. Depuis ton poste, remplacer `2200` et `admin@honeypot` par les tiens,
+puis ouvrir `http://127.0.0.1:8099` :
+
+```bash
+ssh -p 2200 -L 8099:127.0.0.1:8099 admin@honeypot
+```
+
+**En ligne de commande** :
 
 ```bash
 sudo -u propolis python3 -I /opt/propolis/propolis.py rapport
 ```
 
-Refaire le test de toute la chaîne :
+```bash
+sudo -u propolis python3 -I /opt/propolis/propolis.py blocage
+```
+
+La liste de blocage est à relire avant usage : en interne, elle peut contenir un poste victime. Rien n'est bloqué tout seul.
+
+**Refaire le test de toute la chaîne** :
 
 ```bash
 sudo systemctl start propolis-test
@@ -76,10 +106,19 @@ sudo systemctl start propolis-test
 - Une visite = une adresse IP. Plusieurs attaquants derrière la même adresse sont mélangés.
 - Un attaquant qui ne touche aucun leurre n'est pas vu.
 - Cowrie est connu : un expert peut le reconnaître.
-- IPv4 seulement. Le faux site est en HTTP, pas en HTTPS. Les journaux contiennent des adresses IP, gardées 30 jours.
+- SMB et WinRM voient la connexion, sans faux partage derrière.
+- Le HTTPS utilise un certificat auto-signé. Pour un vrai, remplacer `https.pem` et `https.key` dans `/var/lib/propolis/leurres`.
+- Le syslog part en UDP, sans chiffrement ni accusé de réception.
+- IPv4 seulement. Les journaux contiennent des adresses IP, gardées 30 jours.
 
 ## Tests
 
 ```bash
 python3 -m unittest discover tests
+```
+
+Essai complet sur une machine **jetable** avec systemd (il installe puis efface tout) :
+
+```bash
+sudo tests/installation.sh interne
 ```

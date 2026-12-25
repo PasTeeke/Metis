@@ -6,7 +6,7 @@ ecoute = "0.0.0.0"                # adresse IPv4 où écouter
 
 #   interne : dans le réseau de l'entreprise. Faux serveur de sauvegarde, tous les leurres,
 #             alerte dès le premier contact.
-#   externe : exposé sur Internet. Faux extranet, SSH + web + FTP + MySQL,
+#   externe : exposé sur Internet. Faux extranet, SSH, web, FTP, MySQL, faux serveur d'IA,
 #             alerte seulement sur une IA, le reste dans le bilan du jour.
 mode = "interne"
 
@@ -16,6 +16,8 @@ ignorer = []                      # exemple : ["10.0.0.5", "10.0.8.0/24"]
 # Pour changer ce que le mode choisit :
 # hote = "srv-sauvegarde01"       # nom de la fausse machine
 # niveau = "contact"              # contact, interaction (quelqu'un est entré) ou ia
+
+# page = 8099                     # page de suivi, sur la machine seulement. 0 = coupée
 
 [ports]                           # 0 = service coupé
 # ssh = 22
@@ -27,10 +29,18 @@ ignorer = []                      # exemple : ["10.0.0.5", "10.0.8.0/24"]
 # rdp = 3389
 # vnc = 5900
 # redis = 6379
+# https = 443
+# ia = 11434                      # faux serveur Ollama
+# smb = 445                       # connexion vue, sans faux partage derrière
+# winrm = 5985
+# mongodb = 27017
+# git = 9418
+# proxy = 8080
 
 [alerte]
 max_par_heure = 30                # les alertes IA passent toujours
 webhook = ""                      # reçoit {"text": "..."} (Slack, Mattermost...)
+# syslog = "10.0.0.8:514"       # SIEM, une ligne JSON par alerte, en UDP
 # smtp = "smtp.exemple.fr"
 # smtp_port = 587
 # starttls = true

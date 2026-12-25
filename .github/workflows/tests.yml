@@ -1,0 +1,27 @@
+name: tests
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  unitaires:
+    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        python: ['3.11', '3.13']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: python -m unittest discover tests
+  installation:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [interne, externe]
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo systemctl stop docker mysql 2>/dev/null || true
+      - run: sudo tests/installation.sh ${{ matrix.mode }}

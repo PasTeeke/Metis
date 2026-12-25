@@ -4,6 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 [ "$(id -u)" = 0 ] || { echo "À lancer en root."; exit 1; }
 python3 -c 'import sys; sys.exit(sys.version_info < (3, 11))' || { echo "Python 3.11 ou plus demandé."; exit 1; }
+command -v openssl >/dev/null || { echo "openssl manque : apt install openssl"; exit 1; }
 command -v nft >/dev/null || { echo "nftables manque : apt install nftables"; exit 1; }
 python3 -c 'import ensurepip' 2>/dev/null || { echo "venv manque : apt install python3-venv"; exit 1; }
 
